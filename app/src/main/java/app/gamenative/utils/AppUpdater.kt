@@ -14,7 +14,7 @@ import org.json.JSONObject
 import timber.log.Timber
 
 object AppUpdater {
-    private const val REPO = "YoruDev-Ryland/WoWForeverywhere"
+    private const val REPO = "Chung-Chase52/wow-foreverywhere-touch"
     private const val RELEASES_URL = "https://api.github.com/repos/$REPO/releases/latest"
     private const val APK_NAME = "WoW-Foreverywhere.apk"
     private const val USER_AGENT = "WoW-Foreverywhere"
