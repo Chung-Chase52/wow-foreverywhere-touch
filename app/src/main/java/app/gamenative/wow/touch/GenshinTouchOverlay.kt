@@ -1,0 +1,709 @@
+package app.gamenative.wow.touch
+
+import android.view.View
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.gamenative.PluviaApp
+import app.gamenative.R
+import com.winlator.xserver.XServer
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+object GenshinTouchOverlayState {
+    @Volatile
+    var isActive: Boolean = false
+}
+
+/**
+ * XServerScreen 위에 올라가는 원신식 모바일 RPG 터치 오버레이.
+ *
+ * - 빈 영역에는 터치 리스너가 전혀 없으므로 카메라 회전·타겟 탭이 그대로 아래 XServer/TouchpadView로 통과한다.
+ * - 좌측 하단: 반투명 가상 조이스틱 (360° 아날로그 / 8방향 WASD 전환 지원)
+ * - 우측 하단: 인게임 Lua 부채꼴 액션바(GenshinTouchBar)와 좌표를 맞추는 완전 투명 멀티터치 버튼
+ * - 상단 핸들: ON/OFF, 위치 캘리브레이션, 조이스틱 모드 전환
+ */
+@Composable
+fun GenshinTouchOverlay(
+    xServerProvider: () -> XServer?,
+) {
+    val context = LocalContext.current
+    // 게임 실행 시 항상 터치 UI가 기본으로 켜진 상태로 시작한다.
+    var config by remember { mutableStateOf(GenshinTouchConfigStore.load(context).copy(enabled = true)) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var editMode by remember { mutableStateOf(false) }
+
+    val controller = remember { GenshinTouchController(xServerProvider) }
+
+    // 활성화 시 기존 Winlator 가상 패드(InputControlsView)를 숨기고,
+    // 빈 화면 직접 터치(좌클릭/드래그)가 먹도록 TouchpadView를 터치스크린 모드로 유지한다.
+    LaunchedEffect(config.enabled) {
+        GenshinTouchOverlayState.isActive = config.enabled
+        if (config.enabled) {
+            // AndroidView 및 컨테이너 초기화 타이밍 이후에도 상태가 덮어쓰이지 않도록 초기 몇 초간 동기화
+            repeat(30) {
+                PluviaApp.inputControlsView?.let { ic ->
+                    if (ic.visibility != View.GONE) ic.visibility = View.GONE
+                }
+                PluviaApp.touchpadView?.let { tp ->
+                    tp.setTouchscreenMouseDisabled(false)
+                    tp.setTouchscreenMode(true)
+                    tp.setMoveCursorToTouchpoint(true)
+                }
+                kotlinx.coroutines.delay(200)
+            }
+        } else {
+            controller.releaseAll()
+            editMode = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            GenshinTouchOverlayState.isActive = false
+            controller.releaseAll()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (config.enabled) {
+            // 1. 좌측 하단 가상 조이스틱 (자체 영역만 터치 수신)
+            VirtualJoystickPad(
+                config = config,
+                editMode = editMode,
+                onMove = { nx, ny ->
+                    controller.updateJoystick(nx, ny, config.joyDeadzone, config.joystickMode)
+                },
+                onRelease = { controller.releaseJoystick() },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(
+                        start = config.joyMarginStartDp.dp,
+                        bottom = config.joyMarginBottomDp.dp,
+                    ),
+            )
+
+            // 2. 우측 하단 스킬 버튼들 (F1~F6, 편집 모드에서 각 버튼을 자유롭게 드래그해 배치)
+            RadialSkillCluster(
+                config = config,
+                editMode = editMode,
+                onSkillChange = { slot, pressed ->
+                    controller.setSkillPressed(slot.keycode, pressed)
+                },
+                onSlotDragged = { slotId, newEndDp, newBottomDp ->
+                    val updated = config.customPositions.toMutableMap()
+                    updated[slotId] = SkillOffsetDp(
+                        endDp = newEndDp.coerceIn(12f, 700f),
+                        bottomDp = newBottomDp.coerceIn(12f, 400f),
+                    )
+                    config = config.copy(customPositions = updated)
+                },
+                onSlotDragEnd = {
+                    GenshinTouchConfigStore.save(context, config)
+                },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+
+            // 2-b. 일렬 보조 버튼 바 (상호 / 점프 / TAB / SET) — 드래그로 자유롭게 이동 가능
+            DraggableAuxActionBar(
+                config = config,
+                editMode = editMode,
+                onMove = { newEndDp, newBottomDp ->
+                    val next = config.copy(
+                        auxBarEndDp = newEndDp.coerceIn(8f, 600f),
+                        auxBarBottomDp = newBottomDp.coerceIn(8f, 360f),
+                    )
+                    config = next
+                },
+                onMoveFinished = {
+                    GenshinTouchConfigStore.save(context, config)
+                },
+                onAuxChange = { slot, pressed ->
+                    controller.setSkillPressed(slot.keycode, pressed)
+                },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+
+        // 3. 상단 컴팩트 제어 칩 + 메뉴 / 캘리브레이션 패널
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OverlayChip(
+                    text = if (config.enabled) {
+                        stringResource(R.string.genshin_touch_chip_on)
+                    } else {
+                        stringResource(R.string.genshin_touch_chip_off)
+                    },
+                    active = config.enabled,
+                    onClick = { menuExpanded = !menuExpanded },
+                )
+
+                if (menuExpanded) {
+                    OverlayChip(
+                        text = if (config.enabled) {
+                            stringResource(R.string.genshin_touch_disable)
+                        } else {
+                            stringResource(R.string.genshin_touch_enable)
+                        },
+                        active = false,
+                        onClick = {
+                            val next = config.copy(enabled = !config.enabled)
+                            config = next
+                            GenshinTouchConfigStore.save(context, next)
+                            if (!next.enabled) {
+                                PluviaApp.inputControlsView?.visibility = View.VISIBLE
+                            }
+                        },
+                    )
+                    if (config.enabled) {
+                        OverlayChip(
+                            text = if (editMode) {
+                                stringResource(R.string.genshin_touch_edit_done)
+                            } else {
+                                stringResource(R.string.genshin_touch_edit)
+                            },
+                            active = editMode,
+                            onClick = {
+                                editMode = !editMode
+                                if (!editMode) {
+                                    GenshinTouchConfigStore.save(context, config)
+                                }
+                            },
+                        )
+                        OverlayChip(
+                            text = if (config.joystickMode == JoystickInputMode.ANALOG_GAMEPAD) {
+                                stringResource(R.string.genshin_touch_mode_analog)
+                            } else {
+                                stringResource(R.string.genshin_touch_mode_wasd)
+                            },
+                            active = config.joystickMode == JoystickInputMode.ANALOG_GAMEPAD,
+                            onClick = {
+                                controller.releaseJoystick()
+                                val nextMode = if (config.joystickMode == JoystickInputMode.ANALOG_GAMEPAD) {
+                                    JoystickInputMode.WASD_8WAY
+                                } else {
+                                    JoystickInputMode.ANALOG_GAMEPAD
+                                }
+                                val next = config.copy(joystickMode = nextMode)
+                                config = next
+                                GenshinTouchConfigStore.save(context, next)
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (editMode && config.enabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                CalibrationPanel(
+                    config = config,
+                    onConfigChange = { config = it },
+                    onSave = {
+                        GenshinTouchConfigStore.save(context, config)
+                        editMode = false
+                        menuExpanded = false
+                    },
+                    onReset = {
+                        val reset = GenshinTouchConfig(
+                            enabled = true,
+                            joystickMode = config.joystickMode,
+                        )
+                        config = reset
+                        GenshinTouchConfigStore.save(context, reset)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VirtualJoystickPad(
+    config: GenshinTouchConfig,
+    editMode: Boolean,
+    onMove: (Float, Float) -> Unit,
+    onRelease: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val sizePx = with(density) { config.joySizeDp.dp.toPx() }
+    val maxRadius = sizePx * 0.38f
+
+    var knobOffsetX by remember { mutableFloatStateOf(0f) }
+    var knobOffsetY by remember { mutableFloatStateOf(0f) }
+    var active by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(config.joySizeDp.dp)
+            .pointerInput(config.joySizeDp, config.joyDeadzone, config.joystickMode) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val centerX = size.width / 2f
+                    val centerY = size.height / 2f
+                    active = true
+
+                    fun dispatch(pos: Offset) {
+                        val dx = pos.x - centerX
+                        val dy = pos.y - centerY
+                        val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                        val clamped = if (dist > maxRadius && dist > 0f) maxRadius / dist else 1f
+                        knobOffsetX = dx * clamped
+                        knobOffsetY = dy * clamped
+                        val nx = (knobOffsetX / maxRadius).coerceIn(-1f, 1f)
+                        val ny = (knobOffsetY / maxRadius).coerceIn(-1f, 1f)
+                        onMove(nx, ny)
+                    }
+
+                    dispatch(down.position)
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        dispatch(change.position)
+                    }
+
+                    active = false
+                    knobOffsetX = 0f
+                    knobOffsetY = 0f
+                    onRelease()
+                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val baseAlpha = if (editMode) 0.72f else config.joyAlpha
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val outerRadius = size.minDimension / 2f - 4f
+
+            drawCircle(
+                color = Color.Black.copy(alpha = baseAlpha * 0.45f),
+                radius = outerRadius,
+                center = center,
+            )
+            drawCircle(
+                color = if (editMode) {
+                    Color(0xFF38BDF8).copy(alpha = 0.9f)
+                } else {
+                    Color.White.copy(alpha = baseAlpha)
+                },
+                radius = outerRadius,
+                center = center,
+                style = Stroke(width = if (editMode) 3f else 2f),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (active) (baseAlpha + 0.3f).coerceAtMost(0.9f) else baseAlpha),
+                radius = outerRadius * 0.38f,
+                center = Offset(center.x + knobOffsetX, center.y + knobOffsetY),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadialSkillCluster(
+    config: GenshinTouchConfig,
+    editMode: Boolean,
+    onSkillChange: (RadialSkillSlot, Boolean) -> Unit,
+    onSlotDragged: (String, Float, Float) -> Unit,
+    onSlotDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val slots = remember(config.mainButtonDiameterDp, config.subButtonDiameterDp) { config.buildSkillSlots() }
+
+    // 각 스킬 버튼이 개별 자유 드래그될 수 있도록 전체 화면 기준 BottomEnd 정렬 Box 사용
+    // (Box 자체에는 pointerInput이 없으므로 빈 영역 터치는 100% 게임으로 통과)
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        slots.forEach { slot ->
+            val diameterDp = if (slot.isMain) config.mainButtonDiameterDp else config.subButtonDiameterDp
+            val btnRadiusPx = with(density) { (diameterDp / 2f).dp.toPx() }
+            val posDp = config.resolveSlotOffsetDp(slot)
+
+            var curEndDp by remember(slot.id, posDp.endDp) { mutableFloatStateOf(posDp.endDp) }
+            var curBottomDp by remember(slot.id, posDp.bottomDp) { mutableFloatStateOf(posDp.bottomDp) }
+
+            val centerX = with(density) { -curEndDp.dp.toPx() }
+            val centerY = with(density) { -curBottomDp.dp.toPx() }
+            val offsetX = (centerX + btnRadiusPx).roundToInt()
+            val offsetY = (centerY + btnRadiusPx).roundToInt()
+
+            RadialSkillButton(
+                slot = slot,
+                diameterDp = diameterDp,
+                editMode = editMode,
+                touchFeedbackAlpha = config.touchFeedbackAlpha,
+                onPressChanged = { pressed -> onSkillChange(slot, pressed) },
+                onDragDeltaDp = { dxDp, dyDp ->
+                    curEndDp = (curEndDp - dxDp).coerceIn(12f, 700f)
+                    curBottomDp = (curBottomDp - dyDp).coerceIn(12f, 400f)
+                    onSlotDragged(slot.id, curEndDp, curBottomDp)
+                },
+                onDragEnd = onSlotDragEnd,
+                modifier = Modifier.offset { IntOffset(offsetX, offsetY) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DraggableAuxActionBar(
+    config: GenshinTouchConfig,
+    editMode: Boolean,
+    onMove: (Float, Float) -> Unit,
+    onMoveFinished: () -> Unit,
+    onAuxChange: (RadialSkillSlot, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val auxSlots = remember(config) { config.buildAuxSlots() }
+    var currentEndDp by remember(config.auxBarEndDp) { mutableFloatStateOf(config.auxBarEndDp) }
+    var currentBottomDp by remember(config.auxBarBottomDp) { mutableFloatStateOf(config.auxBarBottomDp) }
+
+    val offsetX = with(density) { -currentEndDp.dp.toPx().roundToInt() }
+    val offsetY = with(density) { -currentBottomDp.dp.toPx().roundToInt() }
+
+    Row(
+        modifier = modifier
+            .offset { IntOffset(offsetX, offsetY) }
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                if (editMode) Color(0x881E293B) else Color(0x330F172A),
+            )
+            .border(
+                width = 1.dp,
+                color = if (editMode) Color(0xFF7DD3FC) else Color(0x33FFFFFF),
+                shape = RoundedCornerShape(24.dp),
+            )
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 드래그 핸들 (평소에도 잡아 끌어서 위치 이동 가능)
+        Box(
+            modifier = Modifier
+                .size(width = 20.dp, height = 36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (editMode) Color(0xAA38BDF8) else Color(0x33FFFFFF))
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = { onMoveFinished() },
+                        onDragCancel = { onMoveFinished() },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        val dxDp = with(density) { dragAmount.x.toDp().value }
+                        val dyDp = with(density) { dragAmount.y.toDp().value }
+                        currentEndDp = (currentEndDp - dxDp).coerceIn(8f, 600f)
+                        currentBottomDp = (currentBottomDp - dyDp).coerceIn(8f, 360f)
+                        onMove(currentEndDp, currentBottomDp)
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "⋮",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        auxSlots.forEach { slot ->
+            RadialSkillButton(
+                slot = slot,
+                diameterDp = 42f,
+                editMode = editMode,
+                touchFeedbackAlpha = config.touchFeedbackAlpha,
+                onPressChanged = { pressed -> onAuxChange(slot, pressed) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadialSkillButton(
+    slot: RadialSkillSlot,
+    diameterDp: Float,
+    editMode: Boolean,
+    touchFeedbackAlpha: Float,
+    onPressChanged: (Boolean) -> Unit,
+    onDragDeltaDp: ((Float, Float) -> Unit)? = null,
+    onDragEnd: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    var pressed by remember { mutableStateOf(false) }
+
+    val fillColor = when {
+        editMode && slot.isMain -> Color(0xFFF59E0B).copy(alpha = 0.35f)
+        editMode && slot.isAux -> Color(0xFFA78BFA).copy(alpha = 0.38f)
+        editMode -> Color(0xFF38BDF8).copy(alpha = 0.32f)
+        pressed -> Color.White.copy(alpha = (touchFeedbackAlpha + 0.14f).coerceAtMost(0.45f))
+        slot.isAux -> Color(0xFF0F172A).copy(alpha = 0.42f)
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        editMode && slot.isMain -> Color(0xFFFBBF24)
+        editMode && slot.isAux -> Color(0xFFC4B5FD)
+        editMode -> Color(0xFF7DD3FC)
+        pressed -> Color.White.copy(alpha = 0.65f)
+        slot.isAux -> Color.White.copy(alpha = 0.38f)
+        else -> Color.Transparent
+    }
+
+    Box(
+        modifier = modifier
+            .size(diameterDp.dp)
+            .clip(CircleShape)
+            .background(fillColor)
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(width = if (editMode) 2.dp else 1.dp, color = borderColor, shape = CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .pointerInput(slot.id, editMode) {
+                if (editMode && onDragDeltaDp != null) {
+                    detectDragGestures(
+                        onDragEnd = { onDragEnd?.invoke() },
+                        onDragCancel = { onDragEnd?.invoke() },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        val dxDp = with(density) { dragAmount.x.toDp().value }
+                        val dyDp = with(density) { dragAmount.y.toDp().value }
+                        onDragDeltaDp(dxDp, dyDp)
+                    }
+                } else {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        pressed = true
+                        onPressChanged(true)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                        }
+
+                        pressed = false
+                        onPressChanged(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (editMode || slot.isAux) {
+            val displayLabel = slot.labelRes?.let { stringResource(it) } ?: slot.label
+            Text(
+                text = displayLabel,
+                color = if (editMode) Color.White else Color.White.copy(alpha = 0.85f),
+                fontSize = if (slot.isMain) 14.sp else 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlayChip(
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (active) Color(0xCC0284C7) else Color(0x990F172A),
+            )
+            .border(
+                width = 1.dp,
+                color = if (active) Color(0xFF7DD3FC) else Color(0x66FFFFFF),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun CalibrationPanel(
+    config: GenshinTouchConfig,
+    onConfigChange: (GenshinTouchConfig) -> Unit,
+    onSave: () -> Unit,
+    onReset: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(290.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xD90F172A))
+            .border(1.dp, Color(0x557DD3FC), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.genshin_touch_cal_title),
+            color = Color(0xFF7DD3FC),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+        )
+
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_anchor_end, config.anchorEndDp.roundToInt()),
+            value = config.anchorEndDp,
+            range = 8f..120f,
+            onChange = { onConfigChange(config.copy(anchorEndDp = it)) },
+        )
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_anchor_bottom, config.anchorBottomDp.roundToInt()),
+            value = config.anchorBottomDp,
+            range = 8f..120f,
+            onChange = { onConfigChange(config.copy(anchorBottomDp = it)) },
+        )
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_arc_radius, config.arcRadiusDp.roundToInt()),
+            value = config.arcRadiusDp,
+            range = 90f..220f,
+            onChange = { onConfigChange(config.copy(arcRadiusDp = it)) },
+        )
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_main_size, config.mainButtonDiameterDp.roundToInt()),
+            value = config.mainButtonDiameterDp,
+            range = 48f..104f,
+            onChange = { onConfigChange(config.copy(mainButtonDiameterDp = it)) },
+        )
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_sub_size, config.subButtonDiameterDp.roundToInt()),
+            value = config.subButtonDiameterDp,
+            range = 36f..78f,
+            onChange = { onConfigChange(config.copy(subButtonDiameterDp = it)) },
+        )
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_joy_size, config.joySizeDp.roundToInt()),
+            value = config.joySizeDp,
+            range = 100f..220f,
+            onChange = { onConfigChange(config.copy(joySizeDp = it)) },
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            OverlayChip(
+                text = stringResource(R.string.genshin_touch_cal_reset),
+                active = false,
+                onClick = onReset,
+            )
+            OverlayChip(
+                text = stringResource(R.string.genshin_touch_cal_save),
+                active = true,
+                onClick = onSave,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalibrationSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    Column {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+        )
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.height(26.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = Color(0xFF38BDF8),
+                activeTrackColor = Color(0xFF38BDF8),
+                inactiveTrackColor = Color(0x44FFFFFF),
+            ),
+        )
+    }
+}

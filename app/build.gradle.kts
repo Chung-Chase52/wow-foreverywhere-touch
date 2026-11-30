@@ -58,7 +58,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.wowforeverywhere"
+        applicationId = "app.wowforeverywhere.chase"
 
         minSdk = 26
 

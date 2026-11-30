@@ -689,4 +689,27 @@
     <string name="gyro_degrees_per_second_value">%1$.1f°/초</string>
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">자이로 설정 초기화</string>
+
+    <!-- Genshin-style Touch Overlay -->
+    <string name="genshin_touch_chip_on">터치 UI</string>
+    <string name="genshin_touch_chip_off">터치 UI (꺼짐)</string>
+    <string name="genshin_touch_enable">켜기</string>
+    <string name="genshin_touch_disable">숨기기</string>
+    <string name="genshin_touch_edit">위치 편집</string>
+    <string name="genshin_touch_edit_done">편집 완료</string>
+    <string name="genshin_touch_mode_analog">스틱: 360° 아날로그</string>
+    <string name="genshin_touch_mode_wasd">스틱: WASD</string>
+    <string name="genshin_touch_cal_title">부채꼴 · 조이스틱 캘리브레이션</string>
+    <string name="genshin_touch_cal_anchor_end">우측 여백 (%1$ddp)</string>
+    <string name="genshin_touch_cal_anchor_bottom">하단 여백 (%1$ddp)</string>
+    <string name="genshin_touch_cal_arc_radius">부채꼴 반지름 (%1$ddp)</string>
+    <string name="genshin_touch_cal_main_size">메인 버튼 (%1$ddp)</string>
+    <string name="genshin_touch_cal_sub_size">서브 버튼 (%1$ddp)</string>
+    <string name="genshin_touch_cal_joy_size">조이스틱 크기 (%1$ddp)</string>
+    <string name="genshin_touch_cal_save">저장</string>
+    <string name="genshin_touch_cal_reset">초기화</string>
+    <string name="genshin_touch_btn_interact">상호</string>
+    <string name="genshin_touch_btn_jump">점프</string>
+    <string name="genshin_touch_btn_set">SET</string>
+    <string name="genshin_touch_btn_tab">TAB</string>
 </resources>

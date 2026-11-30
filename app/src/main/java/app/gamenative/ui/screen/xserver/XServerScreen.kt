@@ -1835,7 +1835,7 @@ fun XServerScreen(
                 if (isPortrait) {
                     gameRoot?.dispatchTouchEvent(event)
                 } else {
-                    val controlsHandled = if (areControlsVisible) {
+                    val controlsHandled = if (areControlsVisible && !app.gamenative.wow.touch.GenshinTouchOverlayState.isActive) {
                         PluviaApp.inputControlsView?.onTouchEvent(event) ?: false
                     } else {
                         false
@@ -2131,9 +2131,10 @@ fun XServerScreen(
                             }
                             handler.setPreferredInputApi(PreferredInputApi.values()[container.inputType])
                             handler.setDInputMapperType(container.dinputMapperType)
-                            if (container.isDisableMouseInput()) {
+                            if (container.isDisableMouseInput() && !app.gamenative.wow.touch.GenshinTouchOverlayState.isActive) {
                                 PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true)
-                            } else if (container.isTouchscreenMode()) {
+                            } else if (container.isTouchscreenMode() || app.gamenative.wow.touch.GenshinTouchOverlayState.isActive) {
+                                PluviaApp.touchpadView?.setTouchscreenMouseDisabled(false)
                                 PluviaApp.touchpadView?.setTouchscreenMode(true)
                                 // Apply per-game gesture configuration
                                 val gestureConfig = app.gamenative.data.TouchGestureConfig.fromJson(container.getGestureConfig())
@@ -2420,6 +2421,10 @@ fun XServerScreen(
 
             xServerView.getxServer().winHandler.setInputControlsView(PluviaApp.inputControlsView)
 
+            if (app.gamenative.wow.touch.GenshinTouchOverlayState.isActive) {
+                icView.visibility = View.GONE
+            }
+
             // Add InputControlsView (portrait: inside fixed-height container at bottom; landscape: overlay)
             if (isPortrait) {
                 val controlsContainer = FrameLayout(context).apply {
@@ -2554,8 +2559,8 @@ fun XServerScreen(
                 }
             }
 
-            if (container.isDisableMouseInput){
-                PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true);
+            if (container.isDisableMouseInput && !app.gamenative.wow.touch.GenshinTouchOverlayState.isActive) {
+                PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true)
             }
 
             mainRoot
@@ -2609,6 +2614,11 @@ fun XServerScreen(
         if (currentGestureConfig.showClickHighlight && clickHighlightPoints.isNotEmpty()) {
             app.gamenative.ui.component.ClickHighlightOverlay(points = clickHighlightPoints)
         }
+
+        // Genshin-style radial touch overlay (left joystick + right transparent skill arc)
+        app.gamenative.wow.touch.GenshinTouchOverlay(
+            xServerProvider = { (xServerView ?: PluviaApp.xServerView)?.getxServer() },
+        )
 
         // Debug gesture name overlay (gesture overhaul)
         if (currentGestureConfig.showGestureDebugOverlay && debugGestureName.isNotEmpty()) {

@@ -1,0 +1,210 @@
+package app.gamenative.wow.touch
+
+import android.content.Context
+import androidx.annotation.StringRes
+import app.gamenative.R
+import com.winlator.xserver.XKeycode
+
+enum class JoystickInputMode {
+    ANALOG_GAMEPAD,
+    WASD_8WAY,
+}
+
+data class RadialSkillSlot(
+    val id: String,
+    val label: String,
+    @StringRes val labelRes: Int? = null,
+    val keycode: XKeycode,
+    val isMain: Boolean = false,
+    val isAux: Boolean = false,
+    val angleDeg: Float = 0f,
+    val radiusScale: Float = 1f,
+)
+
+data class SkillOffsetDp(
+    val endDp: Float,
+    val bottomDp: Float,
+)
+
+data class GenshinTouchConfig(
+    val enabled: Boolean = true,
+    val joystickMode: JoystickInputMode = JoystickInputMode.WASD_8WAY,
+    val joyMarginStartDp: Float = 28f,
+    val joyMarginBottomDp: Float = 28f,
+    val joySizeDp: Float = 148f,
+    val joyDeadzone: Float = 0.16f,
+    val joyAlpha: Float = 0.45f,
+    val anchorEndDp: Float = 34f,
+    val anchorBottomDp: Float = 24f,
+    val mainButtonDiameterDp: Float = 82f,
+    val subButtonDiameterDp: Float = 62f,
+    val arcRadiusDp: Float = 148f,
+    val auxBarEndDp: Float = 180f,
+    val auxBarBottomDp: Float = 120f,
+    val touchFeedbackAlpha: Float = 0.18f,
+    val customPositions: Map<String, SkillOffsetDp> = emptyMap(),
+) {
+    /**
+     * 각 스킬 버튼(F1~F6)의 기본 우하단(BottomEnd) 기준 중심 오프셋(dp)을 반환한다.
+     * 사용자가 드래그로 개별 이동한 경우 customPositions가 우선 적용된다.
+     */
+    fun resolveSlotOffsetDp(slot: RadialSkillSlot): SkillOffsetDp {
+        customPositions[slot.id]?.let { return it }
+        val mainHalf = mainButtonDiameterDp / 2f
+        val mainEnd = anchorEndDp + mainHalf
+        val mainBottom = anchorBottomDp + mainHalf
+        if (slot.isMain) {
+            return SkillOffsetDp(endDp = mainEnd, bottomDp = mainBottom)
+        }
+        val rad = Math.toRadians(slot.angleDeg.toDouble())
+        val r = arcRadiusDp * slot.radiusScale
+        return SkillOffsetDp(
+            endDp = mainEnd + r * kotlin.math.cos(rad).toFloat(),
+            bottomDp = mainBottom + r * kotlin.math.sin(rad).toFloat(),
+        )
+    }
+    /**
+     * WoW Lua 애드온(GenshinTouchBar)의 단축키(F1~F6)와 매칭되는 순수 스킬 부채꼴 슬롯 목록.
+     * 극좌표 기준: 0° = 정좌측, 90° = 정상단.
+     */
+    fun buildSkillSlots(): List<RadialSkillSlot> {
+        val subKeys = listOf(
+            "F2" to XKeycode.KEY_F2,
+            "F3" to XKeycode.KEY_F3,
+            "F4" to XKeycode.KEY_F4,
+            "F5" to XKeycode.KEY_F5,
+            "F6" to XKeycode.KEY_F6,
+        )
+        val slots = mutableListOf<RadialSkillSlot>()
+        slots += RadialSkillSlot(
+            id = "main_f1",
+            label = "F1",
+            keycode = XKeycode.KEY_F1,
+            isMain = true,
+        )
+        val minDeg = 6f
+        val maxDeg = 94f
+        val step = (maxDeg - minDeg) / (subKeys.size - 1)
+        subKeys.forEachIndexed { idx, (label, keycode) ->
+            slots += RadialSkillSlot(
+                id = "sub_${idx + 2}",
+                label = label,
+                keycode = keycode,
+                angleDeg = minDeg + step * idx,
+                radiusScale = 1f,
+            )
+        }
+        return slots
+    }
+
+    /**
+     * 부채꼴과 분리된 일렬 보조 버튼 바 (상호작용 / 점프 / TAB / SET).
+     */
+    fun buildAuxSlots(): List<RadialSkillSlot> = listOf(
+        RadialSkillSlot(
+            id = "aux_interact",
+            label = "F",
+            labelRes = R.string.genshin_touch_btn_interact,
+            keycode = XKeycode.KEY_F,
+            isAux = true,
+        ),
+        RadialSkillSlot(
+            id = "aux_jump",
+            label = "SPC",
+            labelRes = R.string.genshin_touch_btn_jump,
+            keycode = XKeycode.KEY_SPACE,
+            isAux = true,
+        ),
+        RadialSkillSlot(
+            id = "aux_tab",
+            label = "TAB",
+            labelRes = R.string.genshin_touch_btn_tab,
+            keycode = XKeycode.KEY_TAB,
+            isAux = true,
+        ),
+        RadialSkillSlot(
+            id = "aux_set",
+            label = "SET",
+            labelRes = R.string.genshin_touch_btn_set,
+            keycode = XKeycode.KEY_F7,
+            isAux = true,
+        ),
+    )
+}
+
+object GenshinTouchConfigStore {
+    private const val PREF_NAME = "wow_genshin_touch_overlay"
+    private const val CONFIG_VERSION = 3
+
+    fun load(context: Context): GenshinTouchConfig {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val d = GenshinTouchConfig()
+        if (prefs.getInt("configVersion", 1) < CONFIG_VERSION) {
+            save(context, d)
+            return d
+        }
+        val modeName = prefs.getString("joystickMode", d.joystickMode.name)
+        val mode = runCatching { JoystickInputMode.valueOf(modeName ?: d.joystickMode.name) }
+            .getOrDefault(d.joystickMode)
+        val customPos = mutableMapOf<String, SkillOffsetDp>()
+        for (slotId in listOf("main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6")) {
+            val endKey = "pos_${slotId}_end"
+            val botKey = "pos_${slotId}_bot"
+            if (prefs.contains(endKey) && prefs.contains(botKey)) {
+                customPos[slotId] = SkillOffsetDp(
+                    endDp = prefs.getFloat(endKey, 0f),
+                    bottomDp = prefs.getFloat(botKey, 0f),
+                )
+            }
+        }
+        return GenshinTouchConfig(
+            enabled = prefs.getBoolean("enabled", d.enabled),
+            joystickMode = mode,
+            joyMarginStartDp = prefs.getFloat("joyMarginStartDp", d.joyMarginStartDp),
+            joyMarginBottomDp = prefs.getFloat("joyMarginBottomDp", d.joyMarginBottomDp),
+            joySizeDp = prefs.getFloat("joySizeDp", d.joySizeDp),
+            joyDeadzone = prefs.getFloat("joyDeadzone", d.joyDeadzone),
+            joyAlpha = prefs.getFloat("joyAlpha", d.joyAlpha),
+            anchorEndDp = prefs.getFloat("anchorEndDp", d.anchorEndDp),
+            anchorBottomDp = prefs.getFloat("anchorBottomDp", d.anchorBottomDp),
+            mainButtonDiameterDp = prefs.getFloat("mainButtonDiameterDp", d.mainButtonDiameterDp),
+            subButtonDiameterDp = prefs.getFloat("subButtonDiameterDp", d.subButtonDiameterDp),
+            arcRadiusDp = prefs.getFloat("arcRadiusDp", d.arcRadiusDp),
+            auxBarEndDp = prefs.getFloat("auxBarEndDp", d.auxBarEndDp),
+            auxBarBottomDp = prefs.getFloat("auxBarBottomDp", d.auxBarBottomDp),
+            touchFeedbackAlpha = prefs.getFloat("touchFeedbackAlpha", d.touchFeedbackAlpha),
+            customPositions = customPos,
+        )
+    }
+
+    fun save(context: Context, config: GenshinTouchConfig) {
+        val editor = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putInt("configVersion", CONFIG_VERSION)
+            .putBoolean("enabled", config.enabled)
+            .putString("joystickMode", config.joystickMode.name)
+            .putFloat("joyMarginStartDp", config.joyMarginStartDp)
+            .putFloat("joyMarginBottomDp", config.joyMarginBottomDp)
+            .putFloat("joySizeDp", config.joySizeDp)
+            .putFloat("joyDeadzone", config.joyDeadzone)
+            .putFloat("joyAlpha", config.joyAlpha)
+            .putFloat("anchorEndDp", config.anchorEndDp)
+            .putFloat("anchorBottomDp", config.anchorBottomDp)
+            .putFloat("mainButtonDiameterDp", config.mainButtonDiameterDp)
+            .putFloat("subButtonDiameterDp", config.subButtonDiameterDp)
+            .putFloat("arcRadiusDp", config.arcRadiusDp)
+            .putFloat("auxBarEndDp", config.auxBarEndDp)
+            .putFloat("auxBarBottomDp", config.auxBarBottomDp)
+            .putFloat("touchFeedbackAlpha", config.touchFeedbackAlpha)
+        for (slotId in listOf("main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6")) {
+            val pos = config.customPositions[slotId]
+            if (pos != null) {
+                editor.putFloat("pos_${slotId}_end", pos.endDp)
+                editor.putFloat("pos_${slotId}_bot", pos.bottomDp)
+            } else {
+                editor.remove("pos_${slotId}_end")
+                editor.remove("pos_${slotId}_bot")
+            }
+        }
+        editor.apply()
+    }
+}

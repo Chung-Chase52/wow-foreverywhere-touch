@@ -1134,4 +1134,27 @@
     <string name="fw_browser_login_page_failed">Battle.net could not complete this sign-in page. Try again later.</string>
     <string name="fw_frame_generation_session_missing_shaders">Frame generation is off for this session: your Lossless.dll lacks the required shaders. Choose another in Settings.</string>
     <string name="fw_frame_generation_after_crash">Frame generation is off for this launch because the game crashed last time while applying a graphics update. It will be available next time.</string>
+
+    <!-- Genshin-style Touch Overlay -->
+    <string name="genshin_touch_chip_on">Touch UI</string>
+    <string name="genshin_touch_chip_off">Touch UI (Off)</string>
+    <string name="genshin_touch_enable">Enable</string>
+    <string name="genshin_touch_disable">Hide</string>
+    <string name="genshin_touch_edit">Calibrate</string>
+    <string name="genshin_touch_edit_done">Done</string>
+    <string name="genshin_touch_mode_analog">Stick: 360° Analog</string>
+    <string name="genshin_touch_mode_wasd">Stick: WASD</string>
+    <string name="genshin_touch_cal_title">Radial &amp; Joystick Calibration</string>
+    <string name="genshin_touch_cal_anchor_end">Right margin (%1$ddp)</string>
+    <string name="genshin_touch_cal_anchor_bottom">Bottom margin (%1$ddp)</string>
+    <string name="genshin_touch_cal_arc_radius">Arc radius (%1$ddp)</string>
+    <string name="genshin_touch_cal_main_size">Main button (%1$ddp)</string>
+    <string name="genshin_touch_cal_sub_size">Sub buttons (%1$ddp)</string>
+    <string name="genshin_touch_cal_joy_size">Joystick size (%1$ddp)</string>
+    <string name="genshin_touch_cal_save">Save</string>
+    <string name="genshin_touch_cal_reset">Reset</string>
+    <string name="genshin_touch_btn_interact">Act</string>
+    <string name="genshin_touch_btn_jump">Jump</string>
+    <string name="genshin_touch_btn_set">SET</string>
+    <string name="genshin_touch_btn_tab">TAB</string>
 </resources>
