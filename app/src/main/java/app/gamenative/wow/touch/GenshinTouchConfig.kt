@@ -28,12 +28,13 @@ data class SkillOffsetDp(
 
 data class GenshinTouchConfig(
     val enabled: Boolean = true,
-    val joystickMode: JoystickInputMode = JoystickInputMode.WASD_8WAY,
+    val joystickMode: JoystickInputMode = JoystickInputMode.ANALOG_GAMEPAD,
     val joyMarginStartDp: Float = 28f,
     val joyMarginBottomDp: Float = 28f,
     val joySizeDp: Float = 148f,
     val joyDeadzone: Float = 0.16f,
     val joyAlpha: Float = 0.45f,
+    val cameraSensitivity: Float = 1.2f,
     val anchorEndDp: Float = 34f,
     val anchorBottomDp: Float = 24f,
     val mainButtonDiameterDp: Float = 82f,
@@ -134,18 +135,12 @@ data class GenshinTouchConfig(
 
 object GenshinTouchConfigStore {
     private const val PREF_NAME = "wow_genshin_touch_overlay"
-    private const val CONFIG_VERSION = 3
+    private const val CONFIG_VERSION = 4
 
     fun load(context: Context): GenshinTouchConfig {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val d = GenshinTouchConfig()
-        if (prefs.getInt("configVersion", 1) < CONFIG_VERSION) {
-            save(context, d)
-            return d
-        }
-        val modeName = prefs.getString("joystickMode", d.joystickMode.name)
-        val mode = runCatching { JoystickInputMode.valueOf(modeName ?: d.joystickMode.name) }
-            .getOrDefault(d.joystickMode)
+        val storedVersion = prefs.getInt("configVersion", 1)
         val customPos = mutableMapOf<String, SkillOffsetDp>()
         for (slotId in listOf("main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6")) {
             val endKey = "pos_${slotId}_end"
@@ -157,6 +152,19 @@ object GenshinTouchConfigStore {
                 )
             }
         }
+        if (storedVersion < CONFIG_VERSION) {
+            // 기존 사용자 버튼 배치는 유지하면서 원신식 기본 모드(ANALOG_GAMEPAD)로 마이그레이션
+            val migrated = d.copy(
+                auxBarEndDp = prefs.getFloat("auxBarEndDp", d.auxBarEndDp),
+                auxBarBottomDp = prefs.getFloat("auxBarBottomDp", d.auxBarBottomDp),
+                customPositions = customPos,
+            )
+            save(context, migrated)
+            return migrated
+        }
+        val modeName = prefs.getString("joystickMode", d.joystickMode.name)
+        val mode = runCatching { JoystickInputMode.valueOf(modeName ?: d.joystickMode.name) }
+            .getOrDefault(d.joystickMode)
         return GenshinTouchConfig(
             enabled = prefs.getBoolean("enabled", d.enabled),
             joystickMode = mode,
@@ -165,6 +173,7 @@ object GenshinTouchConfigStore {
             joySizeDp = prefs.getFloat("joySizeDp", d.joySizeDp),
             joyDeadzone = prefs.getFloat("joyDeadzone", d.joyDeadzone),
             joyAlpha = prefs.getFloat("joyAlpha", d.joyAlpha),
+            cameraSensitivity = prefs.getFloat("cameraSensitivity", d.cameraSensitivity),
             anchorEndDp = prefs.getFloat("anchorEndDp", d.anchorEndDp),
             anchorBottomDp = prefs.getFloat("anchorBottomDp", d.anchorBottomDp),
             mainButtonDiameterDp = prefs.getFloat("mainButtonDiameterDp", d.mainButtonDiameterDp),
@@ -187,6 +196,7 @@ object GenshinTouchConfigStore {
             .putFloat("joySizeDp", config.joySizeDp)
             .putFloat("joyDeadzone", config.joyDeadzone)
             .putFloat("joyAlpha", config.joyAlpha)
+            .putFloat("cameraSensitivity", config.cameraSensitivity)
             .putFloat("anchorEndDp", config.anchorEndDp)
             .putFloat("anchorBottomDp", config.anchorBottomDp)
             .putFloat("mainButtonDiameterDp", config.mainButtonDiameterDp)

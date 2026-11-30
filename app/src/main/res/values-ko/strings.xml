@@ -706,6 +706,7 @@
     <string name="genshin_touch_cal_main_size">메인 버튼 (%1$ddp)</string>
     <string name="genshin_touch_cal_sub_size">서브 버튼 (%1$ddp)</string>
     <string name="genshin_touch_cal_joy_size">조이스틱 크기 (%1$ddp)</string>
+    <string name="genshin_touch_cal_cam_sens">카메라 회전 감도 (%1$.1fx)</string>
     <string name="genshin_touch_cal_save">저장</string>
     <string name="genshin_touch_cal_reset">초기화</string>
     <string name="genshin_touch_btn_interact">상호</string>

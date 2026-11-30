@@ -1,24 +1,35 @@
 package app.gamenative.wow.touch
 
+import android.os.Handler
+import android.os.Looper
 import com.winlator.inputcontrols.GamepadState
+import com.winlator.math.XForm
+import com.winlator.renderer.ViewTransformation
+import com.winlator.xserver.Pointer
 import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
- * XServer / WinHandler에 직접 키보드(WASD, F1~F6, SPACE, TAB) 및
- * 360° 아날로그 좌측 스틱 상태를 주입하는 경량 컨트롤러.
+ * XServer / WinHandler에 직접 키보드(W/S/Q/E, F1~F6, SPACE, TAB),
+ * 360° 아날로그 좌측 스틱 상태, 우클릭 상대 카메라 회전 및 탭 좌클릭을 주입하는 컨트롤러.
  *
  * 별도 ADB/Shizuku 없이 앱 프로세스 내부에서 0ms 지연으로 동작한다.
  */
 class GenshinTouchController(
     private val xServerProvider: () -> XServer?,
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val pressedWasd = mutableSetOf<XKeycode>()
     private val pressedSkills = mutableSetOf<XKeycode>()
     private val gamepadState = GamepadState()
     private var analogActive = false
+
+    private var cameraDragging = false
+    private var cameraAccumX = 0f
+    private var cameraAccumY = 0f
 
     fun updateJoystick(
         nx: Float,
@@ -56,7 +67,67 @@ class GenshinTouchController(
         }
     }
 
+    /**
+     * 빈 화면 드래그 시작 시 마우스 우클릭(BUTTON_RIGHT)을 눌러
+     * 캐릭터 정면과 카메라가 함께 돌아가는 원신/액션 RPG식 카메라 회전을 시작한다.
+     */
+    fun beginCameraDrag(px: Float, py: Float, viewW: Float, viewH: Float) {
+        val xServer = xServerProvider() ?: return
+        if (cameraDragging) return
+        val pt = toXServerPoint(xServer, px, py, viewW, viewH)
+        if (pt != null) {
+            xServer.injectPointerMove(pt.first, pt.second)
+        }
+        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT)
+        cameraDragging = true
+        cameraAccumX = 0f
+        cameraAccumY = 0f
+    }
+
+    fun moveCameraDelta(dxPx: Float, dyPx: Float, sensitivity: Float) {
+        if (!cameraDragging) return
+        val xServer = xServerProvider() ?: return
+        cameraAccumX += dxPx * sensitivity
+        cameraAccumY += dyPx * sensitivity
+        val sendX = cameraAccumX.toInt()
+        val sendY = cameraAccumY.toInt()
+        if (sendX != 0 || sendY != 0) {
+            cameraAccumX -= sendX
+            cameraAccumY -= sendY
+            xServer.injectPointerMoveDelta(sendX, sendY)
+        }
+    }
+
+    fun endCameraDrag() {
+        if (!cameraDragging) return
+        cameraDragging = false
+        cameraAccumX = 0f
+        cameraAccumY = 0f
+        xServerProvider()?.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT)
+    }
+
+    /**
+     * 드래그가 아닌 짧은 탭일 때 정확한 XServer 좌표로 좌클릭(타겟팅/NPC/UI)을 전달한다.
+     */
+    fun injectLeftTap(px: Float, py: Float, viewW: Float, viewH: Float) {
+        val xServer = xServerProvider() ?: return
+        val pt = toXServerPoint(xServer, px, py, viewW, viewH) ?: return
+        xServer.injectPointerMove(pt.first, pt.second)
+        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT)
+        mainHandler.postDelayed({
+            xServerProvider()?.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT)
+        }, 35L)
+    }
+
+    fun injectZoomScroll(zoomIn: Boolean) {
+        val xServer = xServerProvider() ?: return
+        val btn = if (zoomIn) Pointer.Button.BUTTON_SCROLL_UP else Pointer.Button.BUTTON_SCROLL_DOWN
+        xServer.injectPointerButtonPress(btn)
+        xServer.injectPointerButtonRelease(btn)
+    }
+
     fun releaseAll() {
+        endCameraDrag()
         releaseWasd()
         resetAnalogStick()
         val xServer = xServerProvider()
@@ -68,33 +139,59 @@ class GenshinTouchController(
         pressedSkills.clear()
     }
 
+    private fun toXServerPoint(
+        xServer: XServer,
+        px: Float,
+        py: Float,
+        viewW: Float,
+        viewH: Float,
+    ): Pair<Int, Int>? {
+        val screenInfo = xServer.screenInfo ?: return null
+        if (viewW <= 0f || viewH <= 0f) return null
+        val vt = ViewTransformation()
+        vt.update(viewW.toInt(), viewH.toInt(), screenInfo.width.toInt(), screenInfo.height.toInt())
+        val invAspect = 1.0f / vt.aspect
+        val xform = XForm.getInstance()
+        val isFullscreen = xServer.renderer?.isFullscreen == true
+        if (!isFullscreen) {
+            XForm.makeTranslation(xform, -vt.viewOffsetX.toFloat(), -vt.viewOffsetY.toFloat())
+            XForm.scale(xform, invAspect, invAspect)
+        } else {
+            XForm.makeScale(xform, invAspect, invAspect)
+        }
+        val pt = XForm.transformPoint(xform, px, py)
+        val sx = pt[0].roundToInt().coerceIn(0, screenInfo.width.toInt() - 1)
+        val sy = pt[1].roundToInt().coerceIn(0, screenInfo.height.toInt() - 1)
+        return sx to sy
+    }
+
     private fun updateWasd(nx: Float, ny: Float, deadzone: Float) {
         val mag = hypot(nx.toDouble(), ny.toDouble()).toFloat()
         val next = mutableSetOf<XKeycode>()
         if (mag >= deadzone) {
-            // 표준 WASD 8방향: 위=W, 아래=S, 왼쪽=A, 오른쪽=D
+            // 시점 기준 8방향 이동: 위=W, 아래=S, 왼쪽=Q(좌측 게걸음), 오른쪽=E(우측 게걸음)
             // atan2(ny, nx): 우=0°, 하=90°, 좌=180°, 상=-90°
             val deg = Math.toDegrees(atan2(ny.toDouble(), nx.toDouble()))
             when {
-                deg >= -22.5 && deg < 22.5 -> next += XKeycode.KEY_D
+                deg >= -22.5 && deg < 22.5 -> next += XKeycode.KEY_E
                 deg >= 22.5 && deg < 67.5 -> {
                     next += XKeycode.KEY_S
-                    next += XKeycode.KEY_D
+                    next += XKeycode.KEY_E
                 }
                 deg >= 67.5 && deg < 112.5 -> next += XKeycode.KEY_S
                 deg >= 112.5 && deg < 157.5 -> {
                     next += XKeycode.KEY_S
-                    next += XKeycode.KEY_A
+                    next += XKeycode.KEY_Q
                 }
-                deg >= 157.5 || deg < -157.5 -> next += XKeycode.KEY_A
+                deg >= 157.5 || deg < -157.5 -> next += XKeycode.KEY_Q
                 deg >= -157.5 && deg < -112.5 -> {
                     next += XKeycode.KEY_W
-                    next += XKeycode.KEY_A
+                    next += XKeycode.KEY_Q
                 }
                 deg >= -112.5 && deg < -67.5 -> next += XKeycode.KEY_W
                 else -> {
                     next += XKeycode.KEY_W
-                    next += XKeycode.KEY_D
+                    next += XKeycode.KEY_E
                 }
             }
         }

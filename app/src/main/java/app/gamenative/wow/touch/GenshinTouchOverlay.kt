@@ -114,6 +114,16 @@ fun GenshinTouchOverlay(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (config.enabled) {
+            // 0. 빈 영역 카메라 회전(우클릭 상대 드래그) + 짧은 탭(좌클릭) + 핀치 줌 레이어
+            //    (조이스틱·스킬 버튼 아래에 깔리므로 버튼/스틱 터치는 각 위젯이 먼저 소비)
+            if (!editMode) {
+                CameraTouchLayer(
+                    sensitivity = config.cameraSensitivity,
+                    controller = controller,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
             // 1. 좌측 하단 가상 조이스틱 (자체 영역만 터치 수신)
             VirtualJoystickPad(
                 config = config,
@@ -270,6 +280,109 @@ fun GenshinTouchOverlay(
             }
         }
     }
+}
+
+@Composable
+private fun CameraTouchLayer(
+    sensitivity: Float,
+    controller: GenshinTouchController,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val dragSlopPx = with(density) { 10.dp.toPx() }
+    val pinchStepPx = with(density) { 28.dp.toPx() }
+
+    Box(
+        modifier = modifier.pointerInput(sensitivity, dragSlopPx) {
+            awaitEachGesture {
+                val firstDown = awaitFirstDown(requireUnconsumed = true)
+                firstDown.consume()
+                val viewW = size.width.toFloat()
+                val viewH = size.height.toFloat()
+
+                val startPos = firstDown.position
+                var lastPos = startPos
+                var dragging = false
+                var pinching = false
+                var lastPinchDist = 0f
+                var pinchAccum = 0f
+
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val active = event.changes.filter { it.pressed }
+                        if (active.isEmpty()) {
+                            event.changes.forEach { it.consume() }
+                            break
+                        }
+
+                        if (active.size >= 2) {
+                            if (dragging) {
+                                controller.endCameraDrag()
+                                dragging = false
+                            }
+                            val p0 = active[0].position
+                            val p1 = active[1].position
+                            val dist = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat()
+                            if (!pinching) {
+                                pinching = true
+                                lastPinchDist = dist
+                                pinchAccum = 0f
+                            } else {
+                                pinchAccum += (dist - lastPinchDist)
+                                lastPinchDist = dist
+                                while (pinchAccum >= pinchStepPx) {
+                                    controller.injectZoomScroll(zoomIn = true)
+                                    pinchAccum -= pinchStepPx
+                                }
+                                while (pinchAccum <= -pinchStepPx) {
+                                    controller.injectZoomScroll(zoomIn = false)
+                                    pinchAccum += pinchStepPx
+                                }
+                            }
+                            active.forEach { it.consume() }
+                            continue
+                        }
+
+                        val change = event.changes.firstOrNull { it.id == firstDown.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if (pinching) {
+                            // 핀치 종료 직후 1손가락 복귀 시 시점 점프 방지
+                            pinching = false
+                            lastPos = change.position
+                            change.consume()
+                            continue
+                        }
+
+                        val pos = change.position
+                        if (!dragging) {
+                            val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
+                            if (moved >= dragSlopPx) {
+                                dragging = true
+                                controller.beginCameraDrag(startPos.x, startPos.y, viewW, viewH)
+                                controller.moveCameraDelta(pos.x - lastPos.x, pos.y - lastPos.y, sensitivity)
+                            }
+                        } else {
+                            controller.moveCameraDelta(pos.x - lastPos.x, pos.y - lastPos.y, sensitivity)
+                        }
+                        lastPos = pos
+                        change.consume()
+                    }
+                } finally {
+                    if (dragging) {
+                        controller.endCameraDrag()
+                    }
+                }
+
+                if (!dragging && !pinching) {
+                    controller.injectLeftTap(startPos.x, startPos.y, viewW, viewH)
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -660,6 +773,12 @@ private fun CalibrationPanel(
             value = config.joySizeDp,
             range = 100f..220f,
             onChange = { onConfigChange(config.copy(joySizeDp = it)) },
+        )
+        CalibrationSlider(
+            label = stringResource(R.string.genshin_touch_cal_cam_sens, config.cameraSensitivity),
+            value = config.cameraSensitivity,
+            range = 0.4f..3.0f,
+            onChange = { onConfigChange(config.copy(cameraSensitivity = it)) },
         )
 
         Spacer(modifier = Modifier.height(4.dp))

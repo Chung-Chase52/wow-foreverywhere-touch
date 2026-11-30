@@ -1151,6 +1151,7 @@
     <string name="genshin_touch_cal_main_size">Main button (%1$ddp)</string>
     <string name="genshin_touch_cal_sub_size">Sub buttons (%1$ddp)</string>
     <string name="genshin_touch_cal_joy_size">Joystick size (%1$ddp)</string>
+    <string name="genshin_touch_cal_cam_sens">Camera sensitivity (%1$.1fx)</string>
     <string name="genshin_touch_cal_save">Save</string>
     <string name="genshin_touch_cal_reset">Reset</string>
     <string name="genshin_touch_btn_interact">Act</string>

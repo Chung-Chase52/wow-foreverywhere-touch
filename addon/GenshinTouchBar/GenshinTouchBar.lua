@@ -510,12 +510,22 @@ events:RegisterEvent("UPDATE_OVERRIDE_ACTIONBAR")
 events:RegisterEvent("UPDATE_VEHICLE_ACTIONBAR")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 
+local function EnsureGamepadEnabled()
+    if C_CVar and C_CVar.SetCVar then
+        pcall(C_CVar.SetCVar, "GamePadEnable", "1")
+    elseif SetCVar then
+        pcall(SetCVar, "GamePadEnable", "1")
+    end
+end
+
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         ApplyDefaults()
+        EnsureGamepadEnabled()
         CreateRadialButtons()
         ApplyLayoutAndBindings()
     elseif event == "PLAYER_ENTERING_WORLD" then
+        EnsureGamepadEnabled()
         ApplyLayoutAndBindings()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
