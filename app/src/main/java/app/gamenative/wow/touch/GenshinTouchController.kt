@@ -119,6 +119,19 @@ class GenshinTouchController(
         }, 35L)
     }
 
+    /**
+     * 길게 누르기(Long Press) 시 정확한 XServer 좌표로 우클릭(아이템 사용/상점 판매/메뉴)을 전달한다.
+     */
+    fun injectRightTap(px: Float, py: Float, viewW: Float, viewH: Float) {
+        val xServer = xServerProvider() ?: return
+        val pt = toXServerPoint(xServer, px, py, viewW, viewH) ?: return
+        xServer.injectPointerMove(pt.first, pt.second)
+        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT)
+        mainHandler.postDelayed({
+            xServerProvider()?.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT)
+        }, 35L)
+    }
+
     fun injectZoomScroll(zoomIn: Boolean) {
         val xServer = xServerProvider() ?: return
         val btn = if (zoomIn) Pointer.Button.BUTTON_SCROLL_UP else Pointer.Button.BUTTON_SCROLL_DOWN

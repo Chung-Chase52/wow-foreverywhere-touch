@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,9 +42,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -298,6 +303,8 @@ private fun CameraTouchLayer(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val dragSlopPx = with(density) { 10.dp.toPx() }
     val pinchStepPx = with(density) { 28.dp.toPx() }
 
@@ -313,8 +320,18 @@ private fun CameraTouchLayer(
                 var lastPos = startPos
                 var dragging = false
                 var pinching = false
+                var longPressed = false
                 var lastPinchDist = 0f
                 var pinchAccum = 0f
+
+                val longPressJob = scope.launch {
+                    delay(350L)
+                    if (!dragging && !pinching) {
+                        longPressed = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        controller.injectRightTap(startPos.x, startPos.y, viewW, viewH)
+                    }
+                }
 
                 try {
                     while (true) {
@@ -329,7 +346,13 @@ private fun CameraTouchLayer(
                             break
                         }
 
+                        if (longPressed) {
+                            primary?.consume()
+                            continue
+                        }
+
                         if (primary != null && primary.pressed && otherCameraPointers.isNotEmpty()) {
+                            longPressJob.cancel()
                             if (dragging) {
                                 controller.endCameraDrag()
                                 dragging = false
@@ -375,6 +398,7 @@ private fun CameraTouchLayer(
                         if (!dragging) {
                             val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
                             if (moved >= dragSlopPx) {
+                                longPressJob.cancel()
                                 dragging = true
                                 controller.beginCameraDrag(startPos.x, startPos.y, viewW, viewH)
                                 controller.moveCameraDelta(pos.x - lastPos.x, pos.y - lastPos.y, sensitivity)
@@ -386,12 +410,13 @@ private fun CameraTouchLayer(
                         change.consume()
                     }
                 } finally {
+                    longPressJob.cancel()
                     if (dragging) {
                         controller.endCameraDrag()
                     }
                 }
 
-                if (!dragging && !pinching) {
+                if (!dragging && !pinching && !longPressed) {
                     controller.injectLeftTap(startPos.x, startPos.y, viewW, viewH)
                 }
             }
