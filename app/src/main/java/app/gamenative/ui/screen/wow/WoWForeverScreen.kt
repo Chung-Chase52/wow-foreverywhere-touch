@@ -1182,8 +1182,10 @@ private fun configDefaults(product: WowProduct, locale: String, portal: String) 
     "entityShadowFadeScale" to "\"0\"",
     "refraction" to "\"0\"",
     "groundEffectDensity" to "\"16\"",
-    "GamePadEnable" to "\"0\"",
+    "GamePadEnable" to "\"1\"",
     "InputDeviceInterfaceStyle" to "\"0\"",
+    "GamePadFaceMovementMaxAngle" to "\"180\"",
+    "GamePadFaceMovementMaxAngleCombat" to "\"180\"",
     "showScreenNarrationDialog" to "\"0\"",
     "accessibilityScreenNarrationEnabled" to "\"0\"",
 ).let { all -> if (product == WowProduct.RETAIL) all.filterKeys { it in RETAIL_DEFAULTS } else all }

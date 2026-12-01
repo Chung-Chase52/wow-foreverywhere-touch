@@ -8,6 +8,7 @@ local DEFAULTS = {
     mainSize = 96,
     subSize = 72,
     scale = 1.0,
+    centerBarScale = 0.78,
     hideDefaultBar = false,
     moveQuestLeft = true,
 }
@@ -190,6 +191,27 @@ local function ApplyDefaultBarVisibility()
         bar:Hide()
     else
         bar:Show()
+        -- 하단 PC 액션바를 중앙 안쪽으로 컴팩트하게 모아 좌측 조이스틱·우측 부채꼴과 겹치지 않게 한다.
+        local s = db.centerBarScale or 0.78
+        pcall(bar.SetScale, bar, s)
+        for _, name in ipairs({
+            "MultiBarBottomLeft",
+            "MultiBarBottomRight",
+            "StanceBarFrame",
+            "StanceBar",
+            "PetActionBarFrame",
+            "PetActionBar",
+        }) do
+            local f = _G[name]
+            if f and f.SetScale then
+                pcall(f.SetScale, f, s)
+            end
+        end
+        -- 좌우 장식 독수리(그리핀) 숨김으로 여유 공간 확보
+        for _, capName in ipairs({ "MainMenuBarLeftEndCap", "MainMenuBarRightEndCap" }) do
+            local cap = _G[capName]
+            if cap and cap.Hide then cap:Hide() end
+        end
     end
 end
 
@@ -223,7 +245,9 @@ local function ApplyLayoutAndBindings()
     if SetCVar then
         pcall(SetCVar, "SoftTargetInteract", "3")
         pcall(SetCVar, "InputDeviceInterfaceStyle", "0")
-        pcall(SetCVar, "GamePadEnable", "0")
+        pcall(SetCVar, "GamePadEnable", "1")
+        pcall(SetCVar, "GamePadFaceMovementMaxAngle", "180")
+        pcall(SetCVar, "GamePadFaceMovementMaxAngleCombat", "180")
     end
 
     ApplyDefaultBarVisibility()
@@ -242,7 +266,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 240)
+        f:SetSize(280, 274)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -273,6 +297,7 @@ local function ToggleConfigFrame()
             valueTexts.mainSize:SetText("메인 크기: " .. db.mainSize)
             valueTexts.subSize:SetText("서브 크기: " .. db.subSize)
             valueTexts.scale:SetText(string.format("전체 스케일: %.2f", db.scale))
+            valueTexts.centerBarScale:SetText(string.format("하단바 크기: %.2f", db.centerBarScale or 0.78))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
             end
@@ -304,14 +329,15 @@ local function ToggleConfigFrame()
             end)
         end
 
-        AddAdjustRow(-48,  "mainSize", 4,    56,  140)
-        AddAdjustRow(-82,  "subSize",  4,    40,  110)
-        AddAdjustRow(-116, "scale",    0.05, 0.6, 1.8)
+        AddAdjustRow(-48,  "mainSize",       4,    56,   140)
+        AddAdjustRow(-82,  "subSize",        4,    40,   110)
+        AddAdjustRow(-116, "scale",          0.05, 0.6,  1.8)
+        AddAdjustRow(-150, "centerBarScale", 0.04, 0.50, 1.0)
 
         -- 위치 수정 모드 / 고정 모드 토글
         local lockBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         lockBtn:SetSize(244, 30)
-        lockBtn:SetPoint("TOP", f, "TOP", 0, -152)
+        lockBtn:SetPoint("TOP", f, "TOP", 0, -186)
         lockBtn:SetScript("OnClick", function()
             SetUnlocked(not unlocked)
             RefreshLabels()

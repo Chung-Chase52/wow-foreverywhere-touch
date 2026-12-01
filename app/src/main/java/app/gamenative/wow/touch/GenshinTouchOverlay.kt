@@ -310,19 +310,23 @@ private fun CameraTouchLayer(
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
-                        val active = event.changes.filter { it.pressed }
-                        if (active.isEmpty()) {
-                            event.changes.forEach { it.consume() }
+                        val primary = event.changes.firstOrNull { it.id == firstDown.id }
+                        // 조이스틱이나 스킬 버튼이 이미 소비한 포인터는 무시해야 이동 중 카메라 회전이 핀치로 오인되지 않는다.
+                        val otherCameraPointers = event.changes.filter {
+                            it.pressed && it.id != firstDown.id && !it.isConsumed
+                        }
+                        if ((primary == null || !primary.pressed) && otherCameraPointers.isEmpty()) {
+                            primary?.consume()
                             break
                         }
 
-                        if (active.size >= 2) {
+                        if (primary != null && primary.pressed && otherCameraPointers.isNotEmpty()) {
                             if (dragging) {
                                 controller.endCameraDrag()
                                 dragging = false
                             }
-                            val p0 = active[0].position
-                            val p1 = active[1].position
+                            val p0 = primary.position
+                            val p1 = otherCameraPointers[0].position
                             val dist = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat()
                             if (!pinching) {
                                 pinching = true
@@ -340,11 +344,12 @@ private fun CameraTouchLayer(
                                     pinchAccum += pinchStepPx
                                 }
                             }
-                            active.forEach { it.consume() }
+                            primary.consume()
+                            otherCameraPointers.forEach { it.consume() }
                             continue
                         }
 
-                        val change = event.changes.firstOrNull { it.id == firstDown.id } ?: break
+                        val change = primary ?: break
                         if (!change.pressed) {
                             change.consume()
                             break
