@@ -124,7 +124,7 @@ fun GenshinTouchOverlay(
                 )
             }
 
-            // 1. 좌측 하단 가상 조이스틱 (자체 영역만 터치 수신)
+            // 1. 좌측 하단 가상 조이스틱 (자체 영역만 터치 수신, 편집 모드에서는 드래그로 위치 이동)
             VirtualJoystickPad(
                 config = config,
                 editMode = editMode,
@@ -132,6 +132,15 @@ fun GenshinTouchOverlay(
                     controller.updateJoystick(nx, ny, config.joyDeadzone, config.joystickMode)
                 },
                 onRelease = { controller.releaseJoystick() },
+                onDragPosition = { newStartDp, newBottomDp ->
+                    config = config.copy(
+                        joyMarginStartDp = newStartDp.coerceIn(4f, 320f),
+                        joyMarginBottomDp = newBottomDp.coerceIn(4f, 220f),
+                    )
+                },
+                onDragPositionEnd = {
+                    GenshinTouchConfigStore.save(context, config)
+                },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(
@@ -396,6 +405,8 @@ private fun VirtualJoystickPad(
     editMode: Boolean,
     onMove: (Float, Float) -> Unit,
     onRelease: () -> Unit,
+    onDragPosition: (Float, Float) -> Unit,
+    onDragPositionEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -405,47 +416,63 @@ private fun VirtualJoystickPad(
     var knobOffsetX by remember { mutableFloatStateOf(0f) }
     var knobOffsetY by remember { mutableFloatStateOf(0f) }
     var active by remember { mutableStateOf(false) }
+    var curStartDp by remember(config.joyMarginStartDp) { mutableFloatStateOf(config.joyMarginStartDp) }
+    var curBottomDp by remember(config.joyMarginBottomDp) { mutableFloatStateOf(config.joyMarginBottomDp) }
 
     Box(
         modifier = modifier
             .size(config.joySizeDp.dp)
-            .pointerInput(config.joySizeDp, config.joyDeadzone, config.joystickMode) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    val centerX = size.width / 2f
-                    val centerY = size.height / 2f
-                    active = true
-
-                    fun dispatch(pos: Offset) {
-                        val dx = pos.x - centerX
-                        val dy = pos.y - centerY
-                        val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                        val clamped = if (dist > maxRadius && dist > 0f) maxRadius / dist else 1f
-                        knobOffsetX = dx * clamped
-                        knobOffsetY = dy * clamped
-                        val nx = (knobOffsetX / maxRadius).coerceIn(-1f, 1f)
-                        val ny = (knobOffsetY / maxRadius).coerceIn(-1f, 1f)
-                        onMove(nx, ny)
-                    }
-
-                    dispatch(down.position)
-
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
+            .pointerInput(config.joySizeDp, config.joyDeadzone, config.joystickMode, editMode) {
+                if (editMode) {
+                    detectDragGestures(
+                        onDragEnd = { onDragPositionEnd() },
+                        onDragCancel = { onDragPositionEnd() },
+                    ) { change, dragAmount ->
                         change.consume()
-                        dispatch(change.position)
+                        val dxDp = with(density) { dragAmount.x.toDp().value }
+                        val dyDp = with(density) { dragAmount.y.toDp().value }
+                        curStartDp = (curStartDp + dxDp).coerceIn(4f, 320f)
+                        curBottomDp = (curBottomDp - dyDp).coerceIn(4f, 220f)
+                        onDragPosition(curStartDp, curBottomDp)
                     }
+                } else {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val centerX = size.width / 2f
+                        val centerY = size.height / 2f
+                        active = true
 
-                    active = false
-                    knobOffsetX = 0f
-                    knobOffsetY = 0f
-                    onRelease()
+                        fun dispatch(pos: Offset) {
+                            val dx = pos.x - centerX
+                            val dy = pos.y - centerY
+                            val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                            val clamped = if (dist > maxRadius && dist > 0f) maxRadius / dist else 1f
+                            knobOffsetX = dx * clamped
+                            knobOffsetY = dy * clamped
+                            val nx = (knobOffsetX / maxRadius).coerceIn(-1f, 1f)
+                            val ny = (knobOffsetY / maxRadius).coerceIn(-1f, 1f)
+                            onMove(nx, ny)
+                        }
+
+                        dispatch(down.position)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            dispatch(change.position)
+                        }
+
+                        active = false
+                        knobOffsetX = 0f
+                        knobOffsetY = 0f
+                        onRelease()
+                    }
                 }
             },
     ) {
@@ -755,40 +782,22 @@ private fun CalibrationPanel(
         )
 
         CalibrationSlider(
-            label = stringResource(R.string.genshin_touch_cal_anchor_end, config.anchorEndDp.roundToInt()),
-            value = config.anchorEndDp,
-            range = 8f..120f,
-            onChange = { onConfigChange(config.copy(anchorEndDp = it)) },
-        )
-        CalibrationSlider(
-            label = stringResource(R.string.genshin_touch_cal_anchor_bottom, config.anchorBottomDp.roundToInt()),
-            value = config.anchorBottomDp,
-            range = 8f..120f,
-            onChange = { onConfigChange(config.copy(anchorBottomDp = it)) },
-        )
-        CalibrationSlider(
-            label = stringResource(R.string.genshin_touch_cal_arc_radius, config.arcRadiusDp.roundToInt()),
-            value = config.arcRadiusDp,
-            range = 90f..220f,
-            onChange = { onConfigChange(config.copy(arcRadiusDp = it)) },
+            label = stringResource(R.string.genshin_touch_cal_joy_size, config.joySizeDp.roundToInt()),
+            value = config.joySizeDp,
+            range = 80f..220f,
+            onChange = { onConfigChange(config.copy(joySizeDp = it)) },
         )
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_main_size, config.mainButtonDiameterDp.roundToInt()),
             value = config.mainButtonDiameterDp,
-            range = 48f..104f,
+            range = 48f..110f,
             onChange = { onConfigChange(config.copy(mainButtonDiameterDp = it)) },
         )
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_sub_size, config.subButtonDiameterDp.roundToInt()),
             value = config.subButtonDiameterDp,
-            range = 36f..78f,
+            range = 36f..84f,
             onChange = { onConfigChange(config.copy(subButtonDiameterDp = it)) },
-        )
-        CalibrationSlider(
-            label = stringResource(R.string.genshin_touch_cal_joy_size, config.joySizeDp.roundToInt()),
-            value = config.joySizeDp,
-            range = 100f..220f,
-            onChange = { onConfigChange(config.copy(joySizeDp = it)) },
         )
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_cam_sens, config.cameraSensitivity),
