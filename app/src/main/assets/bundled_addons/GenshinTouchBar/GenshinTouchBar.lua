@@ -166,8 +166,25 @@ local function SetUnlocked(state)
     UpdateAllVisuals()
 end
 
-local function MoveQuestTrackerLeft()
+local function ApplyQuestAndPolestarLayout()
     if not db or not db.moveQuestLeft or InCombatLockdown() then return end
+
+    local polestar = _G["PolestarGuideFrame"]
+    if polestar and polestar.ClearAllPoints then
+        -- Polestar가 설치되어 있으면 기존 퀘스트 목록은 숨기고,
+        -- Polestar 가이드 창을 왼쪽 상단(조이스틱 위 빈 공간)에 딱 덮어 배치한다.
+        for _, qName in ipairs({ "Questie_BaseFrame", "ObjectiveTrackerFrame", "QuestWatchFrame" }) do
+            local qf = _G[qName]
+            if qf and qf.Hide then
+                pcall(qf.Hide, qf)
+            end
+        end
+        polestar:ClearAllPoints()
+        polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -90)
+        return
+    end
+
+    -- Polestar가 없을 때만 기존 퀘스트 추적기를 좌측 상단으로 이동
     local qf = _G["Questie_BaseFrame"]
     if qf and qf.ClearAllPoints then
         qf:ClearAllPoints()
@@ -251,9 +268,10 @@ local function ApplyLayoutAndBindings()
     end
 
     ApplyDefaultBarVisibility()
-    MoveQuestTrackerLeft()
+    ApplyQuestAndPolestarLayout()
     if C_Timer and C_Timer.After then
-        C_Timer.After(2.0, MoveQuestTrackerLeft)
+        C_Timer.After(1.5, ApplyQuestAndPolestarLayout)
+        C_Timer.After(3.5, ApplyQuestAndPolestarLayout)
     end
     UpdateAllVisuals()
 end
@@ -587,9 +605,9 @@ SlashCmdList["GENSHINTOUCHBAR"] = function(msg)
     elseif cmd == "quest" then
         db.moveQuestLeft = not db.moveQuestLeft
         if db.moveQuestLeft then
-            MoveQuestTrackerLeft()
+            ApplyQuestAndPolestarLayout()
         end
-        print("|cff38bdf8[GenshinTouchBar]|r 퀘스트 목록 좌측 상단 이동 = " .. tostring(db.moveQuestLeft))
+        print("|cff38bdf8[GenshinTouchBar]|r 퀘스트/폴스타 좌측 상단 자동 배치 = " .. tostring(db.moveQuestLeft))
     elseif cmd == "reset" then
         for k, v in pairs(DEFAULTS) do db[k] = v end
         db.positions = DefaultButtonPositions()

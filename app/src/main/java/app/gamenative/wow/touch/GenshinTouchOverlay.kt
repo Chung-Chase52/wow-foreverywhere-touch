@@ -784,25 +784,29 @@ private fun CalibrationPanel(
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_joy_size, config.joySizeDp.roundToInt()),
             value = config.joySizeDp,
-            range = 80f..220f,
+            range = 60f..260f,
+            step = 8f,
             onChange = { onConfigChange(config.copy(joySizeDp = it)) },
         )
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_main_size, config.mainButtonDiameterDp.roundToInt()),
             value = config.mainButtonDiameterDp,
             range = 48f..110f,
+            step = 4f,
             onChange = { onConfigChange(config.copy(mainButtonDiameterDp = it)) },
         )
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_sub_size, config.subButtonDiameterDp.roundToInt()),
             value = config.subButtonDiameterDp,
             range = 36f..84f,
+            step = 4f,
             onChange = { onConfigChange(config.copy(subButtonDiameterDp = it)) },
         )
         CalibrationSlider(
             label = stringResource(R.string.genshin_touch_cal_cam_sens, config.cameraSensitivity),
             value = config.cameraSensitivity,
             range = 0.4f..3.0f,
+            step = 0.1f,
             onChange = { onConfigChange(config.copy(cameraSensitivity = it)) },
         )
 
@@ -830,19 +834,38 @@ private fun CalibrationSlider(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    step: Float = 4f,
     onChange: (Float) -> Unit,
 ) {
     Column {
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 11.sp,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 11.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OverlayChip(
+                    text = "-",
+                    active = false,
+                    onClick = { onChange((value - step).coerceIn(range.start, range.endInclusive)) },
+                )
+                OverlayChip(
+                    text = "+",
+                    active = false,
+                    onClick = { onChange((value + step).coerceIn(range.start, range.endInclusive)) },
+                )
+            }
+        }
         Slider(
             value = value,
             onValueChange = onChange,
             valueRange = range,
-            modifier = Modifier.height(26.dp),
+            modifier = Modifier.height(24.dp),
             colors = SliderDefaults.colors(
                 thumbColor = Color(0xFF38BDF8),
                 activeTrackColor = Color(0xFF38BDF8),
