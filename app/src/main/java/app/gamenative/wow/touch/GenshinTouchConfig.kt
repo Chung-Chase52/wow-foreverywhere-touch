@@ -99,7 +99,7 @@ data class GenshinTouchConfig(
     }
 
     /**
-     * 부채꼴과 분리된 일렬 보조 버튼 바 (상호작용 / 점프 / TAB / SET).
+     * 부채꼴과 분리된 2줄(3x2) 보조 버튼 바 (1줄: 상호/점프/TAB, 2줄: 자동달리기/지도/ESC).
      */
     fun buildAuxSlots(): List<RadialSkillSlot> = listOf(
         RadialSkillSlot(
@@ -124,10 +124,24 @@ data class GenshinTouchConfig(
             isAux = true,
         ),
         RadialSkillSlot(
-            id = "aux_set",
-            label = "SET",
-            labelRes = R.string.genshin_touch_btn_set,
-            keycode = XKeycode.KEY_F7,
+            id = "aux_autorun",
+            label = "RUN",
+            labelRes = R.string.genshin_touch_btn_autorun,
+            keycode = XKeycode.KEY_NUM_LOCK,
+            isAux = true,
+        ),
+        RadialSkillSlot(
+            id = "aux_map",
+            label = "M",
+            labelRes = R.string.genshin_touch_btn_map,
+            keycode = XKeycode.KEY_M,
+            isAux = true,
+        ),
+        RadialSkillSlot(
+            id = "aux_esc",
+            label = "ESC",
+            labelRes = R.string.genshin_touch_btn_esc,
+            keycode = XKeycode.KEY_ESC,
             isAux = true,
         ),
     )

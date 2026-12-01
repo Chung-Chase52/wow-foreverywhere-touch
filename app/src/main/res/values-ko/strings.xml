@@ -713,4 +713,7 @@
     <string name="genshin_touch_btn_jump">점프</string>
     <string name="genshin_touch_btn_set">SET</string>
     <string name="genshin_touch_btn_tab">TAB</string>
+    <string name="genshin_touch_btn_autorun">자동</string>
+    <string name="genshin_touch_btn_map">지도</string>
+    <string name="genshin_touch_btn_esc">ESC</string>
 </resources>

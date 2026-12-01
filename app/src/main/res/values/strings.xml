@@ -1158,4 +1158,7 @@
     <string name="genshin_touch_btn_jump">Jump</string>
     <string name="genshin_touch_btn_set">SET</string>
     <string name="genshin_touch_btn_tab">TAB</string>
+    <string name="genshin_touch_btn_autorun">Run</string>
+    <string name="genshin_touch_btn_map">Map</string>
+    <string name="genshin_touch_btn_esc">ESC</string>
 </resources>

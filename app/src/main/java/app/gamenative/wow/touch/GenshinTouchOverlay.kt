@@ -563,7 +563,7 @@ private fun DraggableAuxActionBar(
         // 드래그 핸들 (평소에도 잡아 끌어서 위치 이동 가능)
         Box(
             modifier = Modifier
-                .size(width = 20.dp, height = 36.dp)
+                .size(width = 20.dp, height = 74.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (editMode) Color(0xAA38BDF8) else Color(0x33FFFFFF))
                 .pointerInput(Unit) {
@@ -589,14 +589,25 @@ private fun DraggableAuxActionBar(
             )
         }
 
-        auxSlots.forEach { slot ->
-            RadialSkillButton(
-                slot = slot,
-                diameterDp = 42f,
-                editMode = editMode,
-                touchFeedbackAlpha = config.touchFeedbackAlpha,
-                onPressChanged = { pressed -> onAuxChange(slot, pressed) },
-            )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            auxSlots.chunked(3).forEach { rowSlots ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    rowSlots.forEach { slot ->
+                        RadialSkillButton(
+                            slot = slot,
+                            diameterDp = 40f,
+                            editMode = editMode,
+                            touchFeedbackAlpha = config.touchFeedbackAlpha,
+                            onPressChanged = { pressed -> onAuxChange(slot, pressed) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
