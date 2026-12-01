@@ -33,12 +33,12 @@ local function DefaultButtonPositions()
 end
 
 local SLOTS = {
-    { index = 1, key = "F1", isMain = true  },
-    { index = 2, key = "F2", isMain = false },
-    { index = 3, key = "F3", isMain = false },
-    { index = 4, key = "F4", isMain = false },
-    { index = 5, key = "F5", isMain = false },
-    { index = 6, key = "F6", isMain = false },
+    { index = 1, key = "1", isMain = true  },
+    { index = 2, key = "2", isMain = false },
+    { index = 3, key = "3", isMain = false },
+    { index = 4, key = "4", isMain = false },
+    { index = 5, key = "5", isMain = false },
+    { index = 6, key = "6", isMain = false },
 }
 
 local db
@@ -233,9 +233,8 @@ local function ApplyLayoutAndBindings()
         btn:ClearAllPoints()
         btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", p.x, p.y)
 
-        -- 숫자 1~6과 100% 동일한 WoW 공식 액션바 명령어(ACTIONBUTTON1~6)에 바인딩해
-        -- 드루이드 변신(표범/곰/은신/인간) 및 차량 바 전환 시 절대 어긋나지 않게 한다.
-        SetOverrideBinding(bindingOwner, true, spec.key, "ACTIONBUTTON" .. spec.index)
+        -- Android 오버레이가 숫자 1~6(WoW 기본 ACTIONBUTTON1~6)을 직접 전송하므로
+        -- 사용자의 기존 F1~F5 보조바 단축키를 덮어쓰지 않는다.
     end
 
     if setCycleBtn then

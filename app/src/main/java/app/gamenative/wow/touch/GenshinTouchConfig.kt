@@ -65,22 +65,23 @@ data class GenshinTouchConfig(
         )
     }
     /**
-     * WoW Lua 애드온(GenshinTouchBar)의 단축키(F1~F6)와 매칭되는 순수 스킬 부채꼴 슬롯 목록.
+     * WoW 기본 메인 액션바 단축키(숫자 1~6, 드루이드 변신 시 표범/곰/인간 자동 전환)와
+     * 1:1 매칭되는 순수 스킬 부채꼴 슬롯 목록.
      * 극좌표 기준: 0° = 정좌측, 90° = 정상단.
      */
     fun buildSkillSlots(): List<RadialSkillSlot> {
         val subKeys = listOf(
-            "F2" to XKeycode.KEY_F2,
-            "F3" to XKeycode.KEY_F3,
-            "F4" to XKeycode.KEY_F4,
-            "F5" to XKeycode.KEY_F5,
-            "F6" to XKeycode.KEY_F6,
+            "2" to XKeycode.KEY_2,
+            "3" to XKeycode.KEY_3,
+            "4" to XKeycode.KEY_4,
+            "5" to XKeycode.KEY_5,
+            "6" to XKeycode.KEY_6,
         )
         val slots = mutableListOf<RadialSkillSlot>()
         slots += RadialSkillSlot(
             id = "main_f1",
-            label = "F1",
-            keycode = XKeycode.KEY_F1,
+            label = "1",
+            keycode = XKeycode.KEY_1,
             isMain = true,
         )
         val minDeg = 6f
