@@ -9,6 +9,7 @@ local DEFAULTS = {
     subSize = 72,
     scale = 1.0,
     centerBarScale = 0.78,
+    polestarScale = 0.72,
     hideDefaultBar = false,
     moveQuestLeft = true,
 }
@@ -166,21 +167,43 @@ local function SetUnlocked(state)
     UpdateAllVisuals()
 end
 
+local hookedQuestFrames = {}
+
+local function SuppressQuestFrame(frame)
+    if not frame then return end
+    if frame.Hide then pcall(frame.Hide, frame) end
+    if frame.SetAlpha then pcall(frame.SetAlpha, frame, 0) end
+    if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
+    -- Questie가 퀘스트 갱신마다 스스로 Show()를 다시 호출해도 즉시 재숨김
+    if not hookedQuestFrames[frame] and hooksecurefunc and frame.Show then
+        hookedQuestFrames[frame] = true
+        hooksecurefunc(frame, "Show", function(self)
+            if db and db.moveQuestLeft and _G["PolestarGuideFrame"] then
+                if not InCombatLockdown() then
+                    pcall(self.Hide, self)
+                end
+                if self.SetAlpha then pcall(self.SetAlpha, self, 0) end
+                if self.EnableMouse then pcall(self.EnableMouse, self, false) end
+            end
+        end)
+    end
+end
+
 local function ApplyQuestAndPolestarLayout()
     if not db or not db.moveQuestLeft or InCombatLockdown() then return end
 
     local polestar = _G["PolestarGuideFrame"]
     if polestar and polestar.ClearAllPoints then
-        -- Polestar가 설치되어 있으면 기존 퀘스트 목록은 숨기고,
-        -- Polestar 가이드 창을 왼쪽 상단(조이스틱 위 빈 공간)에 딱 덮어 배치한다.
+        -- Polestar가 설치되어 있으면 기존 퀘스트 목록은 재표시까지 영구 차단
         for _, qName in ipairs({ "Questie_BaseFrame", "ObjectiveTrackerFrame", "QuestWatchFrame" }) do
-            local qf = _G[qName]
-            if qf and qf.Hide then
-                pcall(qf.Hide, qf)
-            end
+            SuppressQuestFrame(_G[qName])
+        end
+        local ps = db.polestarScale or 0.72
+        if polestar.SetScale then
+            pcall(polestar.SetScale, polestar, ps)
         end
         polestar:ClearAllPoints()
-        polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -90)
+        polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 12, -14)
         return
     end
 
@@ -284,7 +307,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 274)
+        f:SetSize(280, 308)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -316,6 +339,7 @@ local function ToggleConfigFrame()
             valueTexts.subSize:SetText("서브 크기: " .. db.subSize)
             valueTexts.scale:SetText(string.format("전체 스케일: %.2f", db.scale))
             valueTexts.centerBarScale:SetText(string.format("하단바 크기: %.2f", db.centerBarScale or 0.78))
+            valueTexts.polestarScale:SetText(string.format("폴스타 크기: %.2f", db.polestarScale or 0.72))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
             end
@@ -351,11 +375,12 @@ local function ToggleConfigFrame()
         AddAdjustRow(-82,  "subSize",        4,    40,   110)
         AddAdjustRow(-116, "scale",          0.05, 0.6,  1.8)
         AddAdjustRow(-150, "centerBarScale", 0.04, 0.50, 1.0)
+        AddAdjustRow(-184, "polestarScale",  0.04, 0.45, 1.2)
 
         -- 위치 수정 모드 / 고정 모드 토글
         local lockBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         lockBtn:SetSize(244, 30)
-        lockBtn:SetPoint("TOP", f, "TOP", 0, -186)
+        lockBtn:SetPoint("TOP", f, "TOP", 0, -220)
         lockBtn:SetScript("OnClick", function()
             SetUnlocked(not unlocked)
             RefreshLabels()
