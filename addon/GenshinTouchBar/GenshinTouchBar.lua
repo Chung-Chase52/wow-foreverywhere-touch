@@ -379,28 +379,25 @@ local function ToggleConfigFrame()
 end
 
 local function CreateRadialButtons()
-    -- 드루이드 변신(표범=bonusbar:1->7, 곰=bonusbar:3->9 등) 및 페이지 전환에 따라
-    -- Lua 버튼을 직접 터치해도 현재 폼 스킬이 시전되도록 Secure State Driver로 actionpage를 동적 연동한다.
-    local pageHeader = CreateFrame("Frame", "GenshinTouchBarPageHeader", UIParent, "SecureHandlerStateTemplate")
-    pageHeader:SetAttribute("_onstate-page", [[
-        self:SetAttribute("actionpage", newstate)
-    ]])
-    if RegisterStateDriver then
-        RegisterStateDriver(pageHeader, "page", "[bonusbar:5] 11; [bonusbar:4] 10; [bonusbar:3] 9; [bonusbar:2] 8; [bonusbar:1] 7; [bar:6] 6; [bar:5] 5; [bar:4] 4; [bar:3] 3; [bar:2] 2; 1")
-    end
-
     for i, spec in ipairs(SLOTS) do
         local name = "GenshinTouchBarBtn" .. i
-        local btn = CreateFrame("Button", name, pageHeader, "SecureActionButtonTemplate")
+        local btn = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
         btn.baseIndex = spec.index
         btn:SetClampedToScreen(true)
         btn:SetMovable(true)
         btn:SetFrameStrata("MEDIUM")
         btn:RegisterForClicks("AnyDown", "AnyUp")
         btn:RegisterForDrag("LeftButton")
-        btn:SetAttribute("type", "action")
-        btn:SetAttribute("action", spec.index)
-        btn:SetAttribute("useparent-actionpage", true)
+        -- Lua 버튼 자체가 고정 action(1~6 = 인간 폼)을 절대 시전하지 않도록
+        -- 하단 동적 ActionButton1~6을 직접 대리 클릭(type="click")하게 연결한다.
+        local actionBtn = _G["ActionButton" .. spec.index]
+        if actionBtn then
+            btn:SetAttribute("type", "click")
+            btn:SetAttribute("clickbutton", actionBtn)
+        else
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/click ActionButton" .. spec.index)
+        end
 
         btn:SetScript("OnReceiveDrag", function(self)
             if not InCombatLockdown() then
