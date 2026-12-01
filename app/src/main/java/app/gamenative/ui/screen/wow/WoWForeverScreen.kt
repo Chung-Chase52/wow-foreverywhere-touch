@@ -1022,6 +1022,7 @@ internal fun prepareLaunch(
     check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
     try {
         ensureGameConfig(gameRoot, product, screenSize)
+        syncBundledAddons(context, File(gameRoot, product.flavorDir))
     } catch (e: Exception) {
         if (e.isPermissionDenied()) throw StorageAccessDeniedException(e)
         throw e
@@ -1212,6 +1213,35 @@ private fun ensureGameConfig(root: File, product: WowProduct, screenSize: String
     ) ?: return
     configWtf.parentFile?.mkdirs()
     configWtf.writeText(updated.joinToString("\n") + "\n")
+}
+
+/**
+ * APK 내부 `assets/bundled_addons/`에 포함된 커스텀 Lua 애드온(GenshinTouchBar 등)을
+ * 게임 실행 직전에 `<flavorDir>/Interface/AddOns/`로 자동 동기화한다.
+ */
+private fun syncBundledAddons(context: Context, flavorDir: File) {
+    val addonsRoot = File(flavorDir, "Interface/AddOns")
+    val assetManager = context.assets
+    val bundled = runCatching { assetManager.list("bundled_addons") }.getOrNull() ?: return
+    fun copyRecursive(assetPath: String, dest: File) {
+        val children = runCatching { assetManager.list(assetPath) }.getOrNull()
+        if (!children.isNullOrEmpty()) {
+            dest.mkdirs()
+            for (child in children) {
+                copyRecursive("$assetPath/$child", File(dest, child))
+            }
+        } else {
+            dest.parentFile?.mkdirs()
+            assetManager.open(assetPath).use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+    for (addonDir in bundled) {
+        runCatching {
+            copyRecursive("bundled_addons/$addonDir", File(addonsRoot, addonDir))
+        }.onFailure { Timber.w(it, "Failed to sync bundled addon: $addonDir") }
+    }
 }
 
 /**

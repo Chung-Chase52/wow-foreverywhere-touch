@@ -233,8 +233,9 @@ local function ApplyLayoutAndBindings()
         btn:ClearAllPoints()
         btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", p.x, p.y)
 
-        local targetBtnName = _G["ActionButton" .. spec.index] and ("ActionButton" .. spec.index) or btn:GetName()
-        SetOverrideBindingClick(bindingOwner, true, spec.key, targetBtnName, "LeftButton")
+        -- 숫자 1~6과 100% 동일한 WoW 공식 액션바 명령어(ACTIONBUTTON1~6)에 바인딩해
+        -- 드루이드 변신(표범/곰/은신/인간) 및 차량 바 전환 시 절대 어긋나지 않게 한다.
+        SetOverrideBinding(bindingOwner, true, spec.key, "ACTIONBUTTON" .. spec.index)
     end
 
     if setCycleBtn then
@@ -379,9 +380,19 @@ local function ToggleConfigFrame()
 end
 
 local function CreateRadialButtons()
+    -- 드루이드 변신(표범=bonusbar:1->7, 곰=bonusbar:3->9 등) 및 페이지 전환에 따라
+    -- Lua 버튼을 직접 터치해도 현재 폼 스킬이 시전되도록 Secure State Driver로 actionpage를 동적 연동한다.
+    local pageHeader = CreateFrame("Frame", "GenshinTouchBarPageHeader", UIParent, "SecureHandlerStateTemplate")
+    pageHeader:SetAttribute("_onstate-page", [[
+        self:SetAttribute("actionpage", newstate)
+    ]])
+    if RegisterStateDriver then
+        RegisterStateDriver(pageHeader, "page", "[bonusbar:5] 11; [bonusbar:4] 10; [bonusbar:3] 9; [bonusbar:2] 8; [bonusbar:1] 7; [bar:6] 6; [bar:5] 5; [bar:4] 4; [bar:3] 3; [bar:2] 2; 1")
+    end
+
     for i, spec in ipairs(SLOTS) do
         local name = "GenshinTouchBarBtn" .. i
-        local btn = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+        local btn = CreateFrame("Button", name, pageHeader, "SecureActionButtonTemplate")
         btn.baseIndex = spec.index
         btn:SetClampedToScreen(true)
         btn:SetMovable(true)
@@ -390,6 +401,7 @@ local function CreateRadialButtons()
         btn:RegisterForDrag("LeftButton")
         btn:SetAttribute("type", "action")
         btn:SetAttribute("action", spec.index)
+        btn:SetAttribute("useparent-actionpage", true)
 
         btn:SetScript("OnReceiveDrag", function(self)
             if not InCombatLockdown() then
