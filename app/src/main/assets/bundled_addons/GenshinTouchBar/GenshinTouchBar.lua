@@ -255,6 +255,35 @@ local function ApplyDefaultBarVisibility()
     end
 end
 
+-- Android 오버레이가 1:1 자동 맞춤할 수 있도록 각 버튼의 정규화 화면 비율 좌표(0.0~1.0)를 기록한다.
+-- 형식: "<index>:<centerX_from_left_ratio>,<centerY_from_bottom_ratio>,<diameter_over_screenH>"
+local function UpdateNormalizedSync()
+    if not db then return end
+    local uiW = UIParent:GetWidth() or 0
+    local uiH = UIParent:GetHeight() or 0
+    local uiScale = UIParent:GetEffectiveScale() or 1
+    if uiW <= 0 or uiH <= 0 or uiScale <= 0 then return end
+    local screenW = uiW * uiScale
+    local screenH = uiH * uiScale
+
+    local sync = {}
+    for i = 1, 6 do
+        local btn = buttons[i]
+        if btn then
+            local cx, cy = btn:GetCenter()
+            local bw = btn:GetWidth() or 0
+            local bScale = btn:GetEffectiveScale() or uiScale
+            if cx and cy and bw > 0 then
+                local nx = (cx * bScale) / screenW
+                local ny = (cy * bScale) / screenH
+                local nd = (bw * bScale) / screenH
+                sync[i] = string.format("%d:%.5f,%.5f,%.5f", i, nx, ny, nd)
+            end
+        end
+    end
+    db.sync = sync
+end
+
 local function ApplyLayoutAndBindings()
     if InCombatLockdown() then
         pendingLayout = true
@@ -297,6 +326,7 @@ local function ApplyLayoutAndBindings()
         C_Timer.After(3.5, ApplyQuestAndPolestarLayout)
     end
     UpdateAllVisuals()
+    UpdateNormalizedSync()
 end
 
 -- 인게임 터치 친화적 위치/크기 설정 팝업창
@@ -388,8 +418,8 @@ local function ToggleConfigFrame()
         f.lockBtn = lockBtn
 
         local resetBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        resetBtn:SetSize(116, 28)
-        resetBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 18, 14)
+        resetBtn:SetSize(74, 28)
+        resetBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 14)
         resetBtn:SetText("초기화")
         resetBtn:SetScript("OnClick", function()
             for k, v in pairs(DEFAULTS) do db[k] = v end
@@ -399,12 +429,24 @@ local function ToggleConfigFrame()
             RefreshLabels()
         end)
 
+        local saveSyncBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        saveSyncBtn:SetSize(102, 28)
+        saveSyncBtn:SetPoint("BOTTOM", f, "BOTTOM", 10, 14)
+        saveSyncBtn:SetText("저장·맞춤")
+        saveSyncBtn:SetScript("OnClick", function()
+            SetUnlocked(false)
+            UpdateNormalizedSync()
+            f:Hide()
+            if ReloadUI then ReloadUI() end
+        end)
+
         local closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        closeBtn:SetSize(116, 28)
-        closeBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 14)
+        closeBtn:SetSize(64, 28)
+        closeBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 14)
         closeBtn:SetText("닫기")
         closeBtn:SetScript("OnClick", function()
             SetUnlocked(false)
+            UpdateNormalizedSync()
             f:Hide()
         end)
 
@@ -544,6 +586,7 @@ local function CreateRadialButtons()
                 }
                 btn:ClearAllPoints()
                 btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", db.positions[i].x, db.positions[i].y)
+                UpdateNormalizedSync()
             end
         end)
         ov:Hide()

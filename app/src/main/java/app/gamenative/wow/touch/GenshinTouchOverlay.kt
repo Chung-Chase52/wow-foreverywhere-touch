@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -80,12 +81,46 @@ fun GenshinTouchOverlay(
     xServerProvider: () -> XServer?,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     // 게임 실행 시 항상 터치 UI가 기본으로 켜진 상태로 시작한다.
     var config by remember { mutableStateOf(GenshinTouchConfigStore.load(context).copy(enabled = true)) }
     var menuExpanded by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
+    var rootWidthPx by remember { mutableFloatStateOf(0f) }
+    var rootHeightPx by remember { mutableFloatStateOf(0f) }
+    var lastSyncedTimestamp by remember { mutableStateOf(0L) }
 
     val controller = remember { GenshinTouchController(xServerProvider) }
+
+    fun syncNow(force: Boolean = false) {
+        if (rootWidthPx <= 0f || rootHeightPx <= 0f) return
+        val info = GenshinTouchSync.findLatestSavedVariables() ?: return
+        if (!force && info.lastModified <= lastSyncedTimestamp) return
+        val synced = GenshinTouchSync.applySyncToConfig(
+            file = info.file,
+            current = config,
+            xServer = xServerProvider(),
+            viewW = rootWidthPx,
+            viewH = rootHeightPx,
+            density = density.density,
+        )
+        if (synced != null) {
+            lastSyncedTimestamp = info.lastModified
+            config = synced
+            GenshinTouchConfigStore.save(context, synced)
+        }
+    }
+
+    // 인게임 Lua에서 '저장·맞춤(/reload)'으로 SavedVariables가 갱신되면 자동으로 투명 터치 원을 1:1 정렬한다.
+    LaunchedEffect(config.enabled, rootWidthPx, rootHeightPx) {
+        if (!config.enabled || rootWidthPx <= 0f || rootHeightPx <= 0f) return@LaunchedEffect
+        while (true) {
+            if (!editMode) {
+                syncNow(force = false)
+            }
+            delay(2500L)
+        }
+    }
 
     // 활성화 시 기존 Winlator 가상 패드(InputControlsView)를 숨기고,
     // 빈 화면 직접 터치(좌클릭/드래그)가 먹도록 TouchpadView를 터치스크린 모드로 유지한다.
@@ -117,7 +152,14 @@ fun GenshinTouchOverlay(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { size ->
+                rootWidthPx = size.width.toFloat()
+                rootHeightPx = size.height.toFloat()
+            },
+    ) {
         if (config.enabled) {
             // 0. 빈 영역 카메라 회전(우클릭 상대 드래그) + 짧은 탭(좌클릭) + 핀치 줌 레이어
             //    (조이스틱·스킬 버튼 아래에 깔리므로 버튼/스틱 터치는 각 위젯이 먼저 소비)
@@ -247,6 +289,14 @@ fun GenshinTouchOverlay(
                                 if (!editMode) {
                                     GenshinTouchConfigStore.save(context, config)
                                 }
+                            },
+                        )
+                        OverlayChip(
+                            text = stringResource(R.string.genshin_touch_sync),
+                            active = false,
+                            onClick = {
+                                syncNow(force = true)
+                                menuExpanded = false
                             },
                         )
                         OverlayChip(

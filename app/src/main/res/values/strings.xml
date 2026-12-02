@@ -1161,4 +1161,5 @@
     <string name="genshin_touch_btn_autorun">Run</string>
     <string name="genshin_touch_btn_map">Map</string>
     <string name="genshin_touch_btn_esc">ESC</string>
+    <string name="genshin_touch_sync">Auto-Align</string>
 </resources>
