@@ -48,6 +48,7 @@ local buttons = {}
 local dragOverlays = {}
 local configToggleBtn
 local configFrame
+local pickerFrame
 local pendingLayout = false
 local unlocked = false
 
@@ -459,6 +460,244 @@ local function ApplyLayoutAndBindings()
     UpdateNormalizedSync()
 end
 
+-- 현재 캐릭터가 배운 액티브 스킬 목록을 마법책에서 스캔 (패시브 제외, 중복 이름은 최고 랭크 1개만)
+local function CollectKnownActiveSpells()
+    local list = {}
+    local seen = {}
+    local numTabs = (GetNumSpellTabs and GetNumSpellTabs()) or 0
+    for tab = 1, numTabs do
+        local _, _, offset, numSlots = GetSpellTabInfo(tab)
+        if offset and numSlots then
+            for s = offset + 1, offset + numSlots do
+                local sType, spellId = GetSpellBookItemInfo(s, "spell")
+                if sType == "SPELL" then
+                    local isPassive = IsPassiveSpell and IsPassiveSpell(s, "spell")
+                    if not isPassive then
+                        local name = GetSpellBookItemName and GetSpellBookItemName(s, "spell")
+                        local tex = GetSpellBookItemTexture and GetSpellBookItemTexture(s, "spell")
+                        if name and tex then
+                            local existing = seen[name]
+                            if existing then
+                                existing.spellId = spellId
+                                existing.texture = tex
+                            else
+                                local item = { name = name, spellId = spellId, texture = tex }
+                                seen[name] = item
+                                table.insert(list, item)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- 드래그 없이 탭 2번(슬롯 선택 -> 스킬 탭)으로 모바일 전용 스킬을 등록하는 인게임 피커
+local function OpenSkillPicker()
+    if InCombatLockdown() then
+        print("|cff38bdf8[GenshinTouchBar]|r 전투 중에는 스킬 변경창을 열 수 없습니다.")
+        return
+    end
+    if configFrame and configFrame:IsShown() then
+        SetUnlocked(false)
+        configFrame:Hide()
+    end
+
+    if not pickerFrame then
+        local pf = CreateFrame("Frame", "GenshinTouchBarPickerFrame", UIParent, "BackdropTemplate")
+        pf:SetSize(440, 320)
+        pf:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+        pf:SetFrameStrata("DIALOG")
+        pf:SetMovable(true)
+        pf:EnableMouse(true)
+        pf:RegisterForDrag("LeftButton")
+        pf:SetScript("OnDragStart", pf.StartMoving)
+        pf:SetScript("OnDragStop", pf.StopMovingOrSizing)
+        if pf.SetBackdrop then
+            pf:SetBackdrop({
+                bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+                edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+                tile = true, tileSize = 16, edgeSize = 16,
+                insets = { left = 4, right = 4, top = 4, bottom = 4 },
+            })
+        else
+            local bg = pf:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints(pf)
+            bg:SetColorTexture(0.05, 0.08, 0.14, 0.94)
+        end
+
+        pf.selectedSlot = 1
+
+        local title = pf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -12)
+        pf.title = title
+
+        local hint = pf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        hint:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -15)
+        hint:SetText("슬롯 선택 → 아래 스킬 탭")
+
+        -- 상단 1~6번 슬롯 선택 버튼
+        pf.slotBtns = {}
+        for i = 1, 6 do
+            local sb = CreateFrame("Button", nil, pf)
+            sb:SetSize(46, 46)
+            sb:SetPoint("TOPLEFT", pf, "TOPLEFT", 18 + (i - 1) * 56, -38)
+
+            local bg = sb:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints(sb)
+            bg:SetColorTexture(0.08, 0.12, 0.20, 0.9)
+
+            local ic = sb:CreateTexture(nil, "ARTWORK")
+            ic:SetPoint("TOPLEFT", sb, "TOPLEFT", 3, -3)
+            ic:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", -3, 3)
+            ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            sb.icon = ic
+
+            local hi = sb:CreateTexture(nil, "OVERLAY")
+            hi:SetAllPoints(sb)
+            hi:SetColorTexture(1.0, 0.8, 0.1, 0.35)
+            hi:Hide()
+            sb.highlight = hi
+
+            local num = sb:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+            num:SetPoint("TOPLEFT", sb, "TOPLEFT", 4, -3)
+            num:SetText(tostring(i))
+
+            sb:SetScript("OnClick", function()
+                pf.selectedSlot = i
+                pf:RefreshSlots()
+            end)
+            pf.slotBtns[i] = sb
+        end
+
+        -- 현재 선택 슬롯을 PC 1~6 기본 연동으로 되돌리는 버튼
+        local clearSlotBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
+        clearSlotBtn:SetSize(72, 36)
+        clearSlotBtn:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -43)
+        clearSlotBtn:SetText("PC연동")
+        clearSlotBtn:SetScript("OnClick", function()
+            if InCombatLockdown() then return end
+            local form = CurrentFormIndex()
+            local idx = pf.selectedSlot
+            SetCustomEntry(form, idx, nil)
+            RebuildButtonSecureAction(buttons[idx])
+            UpdateButtonVisual(buttons[idx])
+            pf:RefreshSlots()
+        end)
+
+        -- 중단 스크롤 스킬 그리드
+        local scroll = CreateFrame("ScrollFrame", "GenshinTouchBarPickerScroll", pf, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -94)
+        scroll:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -34, 48)
+
+        local content = CreateFrame("Frame", nil, scroll)
+        content:SetSize(384, 300)
+        scroll:SetScrollChild(content)
+        pf.scrollContent = content
+        pf.spellBtns = {}
+
+        -- 하단 닫기 / 저장·닫기
+        local saveCloseBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
+        saveCloseBtn:SetSize(130, 28)
+        saveCloseBtn:SetPoint("BOTTOMLEFT", pf, "BOTTOMLEFT", 16, 12)
+        saveCloseBtn:SetText("영구 저장 (/reload)")
+        saveCloseBtn:SetScript("OnClick", function()
+            UpdateNormalizedSync()
+            pf:Hide()
+            if ReloadUI then ReloadUI() end
+        end)
+
+        local closeBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
+        closeBtn:SetSize(96, 28)
+        closeBtn:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -16, 12)
+        closeBtn:SetText("닫기")
+        closeBtn:SetScript("OnClick", function()
+            pf:Hide()
+        end)
+
+        function pf:RefreshSlots()
+            local form = CurrentFormIndex()
+            pf.title:SetText(string.format("스킬 변경 (현재 폼 %d)", form))
+            for i = 1, 6 do
+                local sb = pf.slotBtns[i]
+                local custom = GetCustomEntry(form, i)
+                local tex = nil
+                if custom and custom.kind == "spell" then
+                    tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(custom.value))
+                        or (GetSpellTexture and GetSpellTexture(custom.value))
+                elseif custom and custom.kind == "item" then
+                    tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
+                else
+                    tex = GetActionTexture(ResolveActionSlot(i))
+                end
+                sb.icon:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
+                if i == pf.selectedSlot then
+                    sb.highlight:Show()
+                else
+                    sb.highlight:Hide()
+                end
+            end
+        end
+
+        function pf:RefreshSpellGrid()
+            local spells = CollectKnownActiveSpells()
+            local cols = 6
+            local cellW, cellH = 62, 62
+            for idx, sp in ipairs(spells) do
+                local b = pf.spellBtns[idx]
+                if not b then
+                    b = CreateFrame("Button", nil, pf.scrollContent)
+                    b:SetSize(56, 56)
+                    local ic = b:CreateTexture(nil, "ARTWORK")
+                    ic:SetPoint("TOP", b, "TOP", 0, -2)
+                    ic:SetSize(38, 38)
+                    ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    b.icon = ic
+                    local lb = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    lb:SetPoint("TOP", ic, "BOTTOM", 0, -2)
+                    lb:SetWidth(56)
+                    lb:SetMaxLines(1)
+                    b.label = lb
+                    pf.spellBtns[idx] = b
+                end
+                local col = (idx - 1) % cols
+                local row = math.floor((idx - 1) / cols)
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", pf.scrollContent, "TOPLEFT", col * cellW, -row * cellH)
+                b.icon:SetTexture(sp.texture)
+                b.label:SetText(sp.name)
+                b:SetScript("OnClick", function()
+                    if InCombatLockdown() then return end
+                    local form = CurrentFormIndex()
+                    local slotIdx = pf.selectedSlot
+                    SetCustomEntry(form, slotIdx, { kind = "spell", value = sp.name, spellId = sp.spellId })
+                    RebuildButtonSecureAction(buttons[slotIdx])
+                    UpdateButtonVisual(buttons[slotIdx])
+                    -- 다음 슬롯으로 자동 이동해 연속 세팅이 편하도록 처리
+                    if pf.selectedSlot < 6 then
+                        pf.selectedSlot = pf.selectedSlot + 1
+                    end
+                    pf:RefreshSlots()
+                end)
+                b:Show()
+            end
+            for idx = #spells + 1, #pf.spellBtns do
+                pf.spellBtns[idx]:Hide()
+            end
+            local totalRows = math.max(1, math.ceil(#spells / cols))
+            pf.scrollContent:SetHeight(totalRows * cellH + 8)
+        end
+
+        pickerFrame = pf
+    end
+
+    pickerFrame:RefreshSlots()
+    pickerFrame:RefreshSpellGrid()
+    pickerFrame:Show()
+end
+
 -- 인게임 터치 친화적 위치/크기 설정 팝업창
 local function ToggleConfigFrame()
     if InCombatLockdown() then
@@ -467,7 +706,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 308)
+        f:SetSize(280, 344)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -546,6 +785,13 @@ local function ToggleConfigFrame()
             RefreshLabels()
         end)
         f.lockBtn = lockBtn
+
+        -- 드래그 없이 탭 2번으로 모바일 전용 스킬 고르는 피커 열기
+        local skillPickerBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        skillPickerBtn:SetSize(244, 30)
+        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -256)
+        skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
+        skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
         local resetBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         resetBtn:SetSize(74, 28)
