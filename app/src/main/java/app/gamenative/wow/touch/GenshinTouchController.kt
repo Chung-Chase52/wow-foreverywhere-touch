@@ -29,6 +29,7 @@ class GenshinTouchController(
     private var analogActive = false
 
     private var cameraDragging = false
+    private var leftDragging = false
     private var cameraAccumX = 0f
     private var cameraAccumY = 0f
 
@@ -131,6 +132,32 @@ class GenshinTouchController(
     }
 
     /**
+     * 지도 이동·창 옮기기·아이템 드래그 등을 위한 좌클릭 누른 채 드래그 시작.
+     */
+    fun beginLeftDrag(px: Float, py: Float, viewW: Float, viewH: Float) {
+        val xServer = xServerProvider() ?: return
+        if (leftDragging) return
+        if (cameraDragging) endCameraDrag()
+        val pt = toXServerPoint(xServer, px, py, viewW, viewH) ?: return
+        xServer.injectPointerMove(pt.first, pt.second)
+        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT)
+        leftDragging = true
+    }
+
+    fun moveLeftDrag(px: Float, py: Float, viewW: Float, viewH: Float) {
+        if (!leftDragging) return
+        val xServer = xServerProvider() ?: return
+        val pt = toXServerPoint(xServer, px, py, viewW, viewH) ?: return
+        xServer.injectPointerMove(pt.first, pt.second)
+    }
+
+    fun endLeftDrag() {
+        if (!leftDragging) return
+        leftDragging = false
+        xServerProvider()?.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT)
+    }
+
+    /**
      * 드래그가 아닌 짧은 탭일 때 정확한 XServer 좌표로 좌클릭(타겟팅/NPC/UI)을 전달한다.
      */
     fun injectLeftTap(px: Float, py: Float, viewW: Float, viewH: Float) {
@@ -165,6 +192,7 @@ class GenshinTouchController(
 
     fun releaseAll() {
         endCameraDrag()
+        endLeftDrag()
         releaseWasd()
         resetAnalogStick()
         for (r in repeatRunnables.values) {
