@@ -460,10 +460,51 @@ local function ApplyLayoutAndBindings()
     UpdateNormalizedSync()
 end
 
--- 현재 캐릭터가 배운 액티브 스킬 목록을 마법책에서 스캔 (패시브 제외, 중복 이름은 최고 랭크 1개만)
+-- 현재 캐릭터가 배운 액티브 스킬 목록을 마법책에서 스캔 (C_SpellBook 신버전 + 구버전 폴백)
 local function CollectKnownActiveSpells()
     local list = {}
     local seen = {}
+
+    local function AddSpell(name, spellId, tex)
+        if not name or not tex then return end
+        local existing = seen[name]
+        if existing then
+            existing.spellId = spellId
+            existing.texture = tex
+        else
+            local item = { name = name, spellId = spellId, texture = tex }
+            seen[name] = item
+            table.insert(list, item)
+        end
+    end
+
+    -- 1) 최신 WoW / WoW Forever (C_SpellBook API)
+    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookSkillLineInfo then
+        local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+        local spellEnum = (Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell) or 1
+        local numLines = C_SpellBook.GetNumSpellBookSkillLines() or 0
+        for line = 1, numLines do
+            local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
+            if info and info.itemIndexOffset and info.numSpellBookItems then
+                for s = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
+                    local itemInfo = C_SpellBook.GetSpellBookItemInfo and C_SpellBook.GetSpellBookItemInfo(s, bank)
+                    if itemInfo and itemInfo.itemType == spellEnum and not itemInfo.isPassive then
+                        local name = itemInfo.name
+                            or (C_SpellBook.GetSpellBookItemName and C_SpellBook.GetSpellBookItemName(s, bank))
+                        local spellId = itemInfo.spellID or itemInfo.actionID
+                        local tex = (C_SpellBook.GetSpellBookItemTexture and C_SpellBook.GetSpellBookItemTexture(s, bank))
+                            or (spellId and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellId))
+                        AddSpell(name, spellId, tex)
+                    end
+                end
+            end
+        end
+        if #list > 0 then
+            return list
+        end
+    end
+
+    -- 2) 구버전 Classic API 폴백
     local numTabs = (GetNumSpellTabs and GetNumSpellTabs()) or 0
     for tab = 1, numTabs do
         local _, _, offset, numSlots = GetSpellTabInfo(tab)
@@ -475,17 +516,7 @@ local function CollectKnownActiveSpells()
                     if not isPassive then
                         local name = GetSpellBookItemName and GetSpellBookItemName(s, "spell")
                         local tex = GetSpellBookItemTexture and GetSpellBookItemTexture(s, "spell")
-                        if name and tex then
-                            local existing = seen[name]
-                            if existing then
-                                existing.spellId = spellId
-                                existing.texture = tex
-                            else
-                                local item = { name = name, spellId = spellId, texture = tex }
-                                seen[name] = item
-                                table.insert(list, item)
-                            end
-                        end
+                        AddSpell(name, spellId, tex)
                     end
                 end
             end
