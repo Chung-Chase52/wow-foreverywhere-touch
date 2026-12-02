@@ -4,5 +4,6 @@
 ## Author: WoWController
 ## Version: 0.1.0
 ## SavedVariables: GenshinTouchBarDB
+## SavedVariablesPerCharacter: GenshinTouchBarCharDB
 
 GenshinTouchBar.lua

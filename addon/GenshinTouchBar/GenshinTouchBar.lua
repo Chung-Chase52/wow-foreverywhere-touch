@@ -34,24 +34,28 @@ local function DefaultButtonPositions()
 end
 
 local SLOTS = {
-    { index = 1, key = "1", isMain = true  },
-    { index = 2, key = "2", isMain = false },
-    { index = 3, key = "3", isMain = false },
-    { index = 4, key = "4", isMain = false },
-    { index = 5, key = "5", isMain = false },
-    { index = 6, key = "6", isMain = false },
+    { index = 1, key = "F7",  label = "1", isMain = true  },
+    { index = 2, key = "F8",  label = "2", isMain = false },
+    { index = 3, key = "F9",  label = "3", isMain = false },
+    { index = 4, key = "F10", label = "4", isMain = false },
+    { index = 5, key = "F11", label = "5", isMain = false },
+    { index = 6, key = "F12", label = "6", isMain = false },
 }
 
 local db
+local charDb
 local buttons = {}
 local dragOverlays = {}
-local setCycleBtn
 local configToggleBtn
 local configFrame
 local pendingLayout = false
 local unlocked = false
 
 local bindingOwner = CreateFrame("Frame", "GenshinTouchBarOwner", UIParent)
+
+local function CurrentFormIndex()
+    return (GetShapeshiftForm and GetShapeshiftForm()) or 0
+end
 
 local function ApplyDefaults()
     if type(GenshinTouchBarDB) ~= "table" or (GenshinTouchBarDB.version or 1) < DB_VERSION then
@@ -73,6 +77,76 @@ local function ApplyDefaults()
         end
     end
     db = GenshinTouchBarDB
+
+    if type(GenshinTouchBarCharDB) ~= "table" then
+        GenshinTouchBarCharDB = {}
+    end
+    if type(GenshinTouchBarCharDB.customSlots) ~= "table" then
+        GenshinTouchBarCharDB.customSlots = {}
+    end
+    charDb = GenshinTouchBarCharDB
+end
+
+local function GetCustomEntry(form, index)
+    if not charDb or not charDb.customSlots then return nil end
+    local ft = charDb.customSlots[form]
+    if type(ft) ~= "table" then return nil end
+    return ft[index]
+end
+
+local function SetCustomEntry(form, index, entry)
+    if not charDb then return end
+    if type(charDb.customSlots[form]) ~= "table" then
+        charDb.customSlots[form] = {}
+    end
+    charDb.customSlots[form][index] = entry
+end
+
+-- 모바일 전용 독립 스킬(폼별) + 미등록 폼은 ActionButton1~6 자동 폴백 매크로 컴파일
+-- 전투 중에 표범/곰/인간 변신을 해도 InCombatLockdown 없이 100% 정확한 스킬이 시전된다.
+local function RebuildButtonSecureAction(btn)
+    if InCombatLockdown() then
+        pendingLayout = true
+        return
+    end
+    local idx = btn.baseIndex
+    local lines = {}
+    local customForms = {}
+
+    for form = 0, 6 do
+        local entry = GetCustomEntry(form, idx)
+        if entry and entry.kind and entry.value then
+            table.insert(customForms, form)
+            local cond = "[stance:" .. form .. "]"
+            if entry.kind == "spell" then
+                table.insert(lines, "/cast " .. cond .. " " .. entry.value)
+            elseif entry.kind == "item" then
+                table.insert(lines, "/use " .. cond .. " " .. entry.value)
+            end
+        end
+    end
+
+    if #customForms == 0 then
+        local actionBtn = _G["ActionButton" .. idx]
+        if actionBtn then
+            btn:SetAttribute("type", "click")
+            btn:SetAttribute("clickbutton", actionBtn)
+            btn:SetAttribute("macrotext", nil)
+        else
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("clickbutton", nil)
+            btn:SetAttribute("macrotext", "/click ActionButton" .. idx)
+        end
+    else
+        local nostances = {}
+        for _, f in ipairs(customForms) do
+            table.insert(nostances, "nostance:" .. f)
+        end
+        table.insert(lines, "/click [" .. table.concat(nostances, ",") .. "] ActionButton" .. idx)
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("clickbutton", nil)
+        btn:SetAttribute("macrotext", table.concat(lines, "\n"))
+    end
 end
 
 local function CurrentPage()
@@ -106,6 +180,65 @@ local function ResolveActionSlot(index)
 end
 
 local function UpdateButtonVisual(btn)
+    local form = CurrentFormIndex()
+    local custom = GetCustomEntry(form, btn.baseIndex)
+    if custom and custom.kind and custom.value then
+        local tex, start, duration, enable, usable, noMana, count
+        if custom.kind == "spell" then
+            tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(custom.value))
+                or (GetSpellTexture and GetSpellTexture(custom.value))
+            if C_Spell and C_Spell.GetSpellCooldown then
+                local cd = C_Spell.GetSpellCooldown(custom.value)
+                if cd then start, duration, enable = cd.startTime, cd.duration, cd.isEnabled and 1 or 0 end
+            elseif GetSpellCooldown then
+                start, duration, enable = GetSpellCooldown(custom.value)
+            end
+            if C_Spell and C_Spell.IsSpellUsable then
+                usable, noMana = C_Spell.IsSpellUsable(custom.value)
+            elseif IsUsableSpell then
+                usable, noMana = IsUsableSpell(custom.value)
+            else
+                usable = true
+            end
+            count = (GetSpellCount and GetSpellCount(custom.value)) or 0
+        elseif custom.kind == "item" then
+            tex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(custom.itemId or custom.value))
+                or (GetItemIcon and GetItemIcon(custom.itemId or custom.value))
+            if custom.itemId and GetItemCooldown then
+                start, duration, enable = GetItemCooldown(custom.itemId)
+            end
+            usable = true
+            count = (GetItemCount and GetItemCount(custom.itemId or custom.value)) or 0
+        end
+
+        if tex then
+            btn.icon:SetTexture(tex)
+            if usable then
+                btn.icon:SetVertexColor(1, 1, 1)
+                btn.icon:SetAlpha(1)
+            elseif noMana then
+                btn.icon:SetVertexColor(0.35, 0.55, 1.0)
+                btn.icon:SetAlpha(1)
+            else
+                btn.icon:SetVertexColor(0.45, 0.45, 0.45)
+                btn.icon:SetAlpha(1)
+            end
+        else
+            btn.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+            btn.icon:SetAlpha(0.5)
+        end
+        btn.icon:Show()
+
+        if start and duration and duration > 0 and enable == 1 then
+            btn.cooldown:SetCooldown(start, duration)
+        else
+            btn.cooldown:Clear()
+        end
+        btn.count:SetText((count and count > 0) and tostring(count) or "")
+        return
+    end
+
+    -- 커스텀 미등록 슬롯은 기존 ActionButton1~6 실시간 미러링
     local action = ResolveActionSlot(btn.baseIndex)
     local texture = GetActionTexture(action)
     if texture then
@@ -302,12 +435,9 @@ local function ApplyLayoutAndBindings()
         btn:ClearAllPoints()
         btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", p.x, p.y)
 
-        -- Android 오버레이가 숫자 1~6(WoW 기본 ACTIONBUTTON1~6)을 직접 전송하므로
-        -- 사용자의 기존 F1~F5 보조바 단축키를 덮어쓰지 않는다.
-    end
-
-    if setCycleBtn then
-        SetOverrideBindingClick(bindingOwner, true, "F7", setCycleBtn:GetName(), "LeftButton")
+        RebuildButtonSecureAction(btn)
+        -- Android 오버레이가 쏘는 전용 키(F7~F12)를 각 원형 버튼에 바인딩 (PC 1~6 / F1~F5와 무충돌)
+        SetOverrideBindingClick(bindingOwner, true, spec.key, btn:GetName(), "LeftButton")
     end
 
     SetOverrideBinding(bindingOwner, false, "F", "INTERACTTARGET")
@@ -484,16 +614,52 @@ local function CreateRadialButtons()
             btn:SetAttribute("macrotext", "/click ActionButton" .. spec.index)
         end
 
-        btn:SetScript("OnReceiveDrag", function(self)
-            if not InCombatLockdown() then
-                PlaceAction(ResolveActionSlot(self.baseIndex))
-                UpdateButtonVisual(self)
+        -- 마법책/가방에서 원형 버튼으로 끌어다 놓으면 PC 액션바는 건드리지 않고
+        -- 현재 변신 폼의 모바일 전용 독립 슬롯에만 저장된다.
+        local function AcceptCursorDrop(self)
+            if InCombatLockdown() then return end
+            local cType, info1, info2, info3 = GetCursorInfo()
+            if not cType then return end
+            local form = CurrentFormIndex()
+            if cType == "spell" then
+                local spellId = info3
+                local name = (spellId and GetSpellInfo and GetSpellInfo(spellId))
+                    or (info1 and info2 and GetSpellBookItemName and GetSpellBookItemName(info1, info2))
+                if name then
+                    SetCustomEntry(form, self.baseIndex, { kind = "spell", value = name, spellId = spellId })
+                    ClearCursor()
+                    RebuildButtonSecureAction(self)
+                    UpdateButtonVisual(self)
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 폼%d 슬롯%d 등록: %s (PC 바 미변경)", form, self.baseIndex, name))
+                end
+            elseif cType == "item" then
+                local itemId = info1
+                local name = itemId and GetItemInfo and GetItemInfo(itemId)
+                if name then
+                    SetCustomEntry(form, self.baseIndex, { kind = "item", value = name, itemId = itemId })
+                    ClearCursor()
+                    RebuildButtonSecureAction(self)
+                    UpdateButtonVisual(self)
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 폼%d 슬롯%d 등록: %s (PC 바 미변경)", form, self.baseIndex, name))
+                end
+            end
+        end
+
+        btn:SetScript("OnReceiveDrag", AcceptCursorDrop)
+        btn:HookScript("OnMouseUp", function(self)
+            if GetCursorInfo() then
+                AcceptCursorDrop(self)
             end
         end)
         btn:SetScript("OnDragStart", function(self)
             if not InCombatLockdown() and IsShiftKeyDown() then
-                PickupAction(ResolveActionSlot(self.baseIndex))
-                UpdateButtonVisual(self)
+                local form = CurrentFormIndex()
+                if GetCustomEntry(form, self.baseIndex) then
+                    SetCustomEntry(form, self.baseIndex, nil)
+                    RebuildButtonSecureAction(self)
+                    UpdateButtonVisual(self)
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 폼%d 슬롯%d 커스텀 해제 (PC 1~6 연동 복원)", form, self.baseIndex))
+                end
             end
         end)
 
@@ -543,7 +709,7 @@ local function CreateRadialButtons()
 
         local hotkey = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
         hotkey:SetPoint("TOP", btn, "TOP", 0, -6)
-        hotkey:SetText(spec.key)
+        hotkey:SetText(spec.label)
         btn.hotkey = hotkey
 
         local count = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -607,11 +773,6 @@ local function CreateRadialButtons()
     clbl:SetText("SET 1 ⚙")
     configToggleBtn.label = clbl
     configToggleBtn:SetScript("OnClick", ToggleConfigFrame)
-
-    -- 전투 중에도 ActionBar 페이지 1 -> 2 -> 3 -> 1 순환하는 숨겨진 보안 버튼 (F7 바인딩)
-    setCycleBtn = CreateFrame("Button", "GenshinTouchBarSetCycleBtn", bindingOwner, "SecureActionButtonTemplate")
-    setCycleBtn:SetAttribute("type", "macro")
-    setCycleBtn:SetAttribute("macrotext", "/changeactionbar [actionbar:1] 2; [actionbar:2] 3; 1")
 end
 
 local events = CreateFrame("Frame")
@@ -676,6 +837,13 @@ SlashCmdList["GENSHINTOUCHBAR"] = function(msg)
             ApplyQuestAndPolestarLayout()
         end
         print("|cff38bdf8[GenshinTouchBar]|r 퀘스트/폴스타 좌측 상단 자동 배치 = " .. tostring(db.moveQuestLeft))
+    elseif cmd == "clearform" then
+        local form = CurrentFormIndex()
+        if charDb and charDb.customSlots then
+            charDb.customSlots[form] = nil
+        end
+        ApplyLayoutAndBindings()
+        print(string.format("|cff38bdf8[GenshinTouchBar]|r 폼%d 커스텀 스킬 초기화 완료 (PC 1~6 연동 복원)", form))
     elseif cmd == "reset" then
         for k, v in pairs(DEFAULTS) do db[k] = v end
         db.positions = DefaultButtonPositions()
