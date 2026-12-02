@@ -1221,19 +1221,17 @@ local function SetupWorldMapNavButtons()
 
     local navOverlay = CreateFrame("Button", "GenshinTouchBarMapNavOverlay", container)
     navOverlay:SetAllPoints(container)
-    navOverlay:SetFrameStrata("DIALOG")
-    navOverlay:SetFrameLevel(90)
     navOverlay:EnableMouse(true)
-    navOverlay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    navOverlay:RegisterForClicks("AnyUp")
 
     local tint = navOverlay:CreateTexture(nil, "BACKGROUND")
     tint:SetAllPoints(navOverlay)
-    tint:SetColorTexture(0.05, 0.45, 0.85, 0.12)
+    tint:SetColorTexture(0.05, 0.45, 0.85, 0.14)
 
     local bannerBg = navOverlay:CreateTexture(nil, "ARTWORK")
-    bannerBg:SetSize(250, 28)
+    bannerBg:SetSize(260, 30)
     bannerBg:SetPoint("TOP", navOverlay, "TOP", 0, -10)
-    bannerBg:SetColorTexture(0.05, 0.12, 0.24, 0.88)
+    bannerBg:SetColorTexture(0.05, 0.12, 0.24, 0.92)
 
     local bannerTxt = navOverlay:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     bannerTxt:SetPoint("CENTER", bannerBg, "CENTER", 0, 0)
@@ -1241,21 +1239,29 @@ local function SetupWorldMapNavButtons()
     navOverlay:Hide()
 
     local navBtn = CreateFrame("Button", "GenshinTouchBarMapNavBtn", wmf, "UIPanelButtonTemplate")
-    navBtn:SetSize(96, 26)
-    navBtn:SetFrameStrata("DIALOG")
-    navBtn:SetFrameLevel(95)
-    navBtn:SetPoint("TOPRIGHT", wmf, "TOPRIGHT", -44, -28)
+    navBtn:SetSize(102, 28)
+    navBtn:SetPoint("TOPRIGHT", wmf, "TOPRIGHT", -56, -28)
     navBtn:SetText("네비 찍기")
 
     local clearBtn = CreateFrame("Button", "GenshinTouchBarMapNavClearBtn", wmf, "UIPanelButtonTemplate")
-    clearBtn:SetSize(74, 26)
-    clearBtn:SetFrameStrata("DIALOG")
-    clearBtn:SetFrameLevel(95)
+    clearBtn:SetSize(78, 28)
     clearBtn:SetPoint("RIGHT", navBtn, "LEFT", -6, 0)
     clearBtn:SetText("네비 해제")
 
+    -- WorldMapFrame(FULLSCREEN_DIALOG) 및 Questie/Polestar 고레벨 핀보다 항상 위에서 클릭을 받도록 TOOLTIP Strata 사용
+    local function SyncMapNavStrata()
+        navOverlay:SetFrameStrata("TOOLTIP")
+        navOverlay:SetFrameLevel(100)
+        navBtn:SetFrameStrata("TOOLTIP")
+        navBtn:SetFrameLevel(120)
+        clearBtn:SetFrameStrata("TOOLTIP")
+        clearBtn:SetFrameLevel(120)
+    end
+    SyncMapNavStrata()
+
     local function SetMapNavMode(enabled)
         mapNavActive = enabled
+        SyncMapNavStrata()
         if enabled then
             navOverlay:Show()
             navBtn:SetText("|cff38bdf8찍는 중...|r")
@@ -1264,6 +1270,10 @@ local function SetupWorldMapNavButtons()
             navBtn:SetText("네비 찍기")
         end
     end
+
+    wmf:HookScript("OnShow", function()
+        SyncMapNavStrata()
+    end)
 
     navBtn:SetScript("OnClick", function()
         SetMapNavMode(not mapNavActive)
