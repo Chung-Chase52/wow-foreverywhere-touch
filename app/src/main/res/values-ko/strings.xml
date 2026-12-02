@@ -718,4 +718,6 @@
     <string name="genshin_touch_btn_esc">ESC</string>
     <string name="genshin_touch_sync">자동 맞춤</string>
     <string name="genshin_touch_addon_settings">스킬 설정 ⚙</string>
+    <string name="genshin_touch_drag_mode">드래그</string>
+    <string name="genshin_touch_drag_mode_on">드래그 중</string>
 </resources>

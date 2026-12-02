@@ -1163,4 +1163,6 @@
     <string name="genshin_touch_btn_esc">ESC</string>
     <string name="genshin_touch_sync">Auto-Align</string>
     <string name="genshin_touch_addon_settings">Skills ⚙</string>
+    <string name="genshin_touch_drag_mode">Drag</string>
+    <string name="genshin_touch_drag_mode_on">Dragging</string>
 </resources>

@@ -94,6 +94,7 @@ fun GenshinTouchOverlay(
     var config by remember { mutableStateOf(GenshinTouchConfigStore.load(context).copy(enabled = true)) }
     var menuExpanded by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
+    var dragMode by remember { mutableStateOf(false) }
     var rootWidthPx by remember { mutableFloatStateOf(0f) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var lastSyncedTimestamp by remember { mutableStateOf(0L) }
@@ -176,11 +177,11 @@ fun GenshinTouchOverlay(
             },
     ) {
         if (config.enabled) {
-            // 0. 빈 영역 카메라 회전(우클릭 상대 드래그) + 짧은 탭(좌클릭) + 핀치 줌 레이어
-            //    (조이스틱·스킬 버튼 아래에 깔리므로 버튼/스틱 터치는 각 위젯이 먼저 소비)
+            // 0. 빈 영역 카메라 회전(우클릭 상대 드래그) + 짧은 탭(좌클릭) + 핀치 줌 / 좌클릭 드래그 레이어
             if (!editMode) {
                 CameraTouchLayer(
                     sensitivity = config.cameraSensitivity,
+                    forceLeftDrag = dragMode,
                     controller = controller,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -211,26 +212,29 @@ fun GenshinTouchOverlay(
                     ),
             )
 
-            // 2. 우측 하단 스킬 버튼들 (1~6, 꾹 누르면 연속 시전 + 편집 모드에서 자유 드래그 배치)
-            RadialSkillCluster(
-                config = config,
-                editMode = editMode,
-                onSkillChange = { slot, pressed ->
-                    controller.setSkillPressed(slot.keycode, pressed, autoRepeat = true)
-                },
-                onSlotDragged = { slotId, newEndDp, newBottomDp ->
-                    val updated = config.customPositions.toMutableMap()
-                    updated[slotId] = SkillOffsetDp(
-                        endDp = newEndDp.coerceIn(12f, 700f),
-                        bottomDp = newBottomDp.coerceIn(12f, 400f),
-                    )
-                    config = config.copy(customPositions = updated)
-                },
-                onSlotDragEnd = {
-                    GenshinTouchConfigStore.save(context, config)
-                },
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
+            // 2. 우측 하단 스킬 버튼들 (1~12, 꾹 누르면 연속 시전 + 편집 모드에서 자유 드래그 배치)
+            //    드래그 모드(dragMode)에서는 인게임 WoW 버튼을 손가락으로 직접 끌어 옮길 수 있도록 터치를 통과시킨다.
+            if (!dragMode) {
+                RadialSkillCluster(
+                    config = config,
+                    editMode = editMode,
+                    onSkillChange = { slot, pressed ->
+                        controller.setSkillPressed(slot.keycode, pressed, autoRepeat = true)
+                    },
+                    onSlotDragged = { slotId, newEndDp, newBottomDp ->
+                        val updated = config.customPositions.toMutableMap()
+                        updated[slotId] = SkillOffsetDp(
+                            endDp = newEndDp.coerceIn(12f, 900f),
+                            bottomDp = newBottomDp.coerceIn(12f, 500f),
+                        )
+                        config = config.copy(customPositions = updated)
+                    },
+                    onSlotDragEnd = {
+                        GenshinTouchConfigStore.save(context, config)
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
 
             // 2-b. 일렬 보조 버튼 바 (상호 / 점프 / TAB / SET) — 드래그로 자유롭게 이동 가능
             DraggableAuxActionBar(
@@ -281,6 +285,20 @@ fun GenshinTouchOverlay(
                         onClick = {
                             controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
                             pendingReloadSyncToken++
+                        },
+                    )
+                    OverlayChip(
+                        text = if (dragMode) {
+                            stringResource(R.string.genshin_touch_drag_mode_on)
+                        } else {
+                            stringResource(R.string.genshin_touch_drag_mode)
+                        },
+                        active = dragMode,
+                        onClick = {
+                            dragMode = !dragMode
+                            if (!dragMode) {
+                                pendingReloadSyncToken++
+                            }
                         },
                     )
                 }
@@ -375,6 +393,7 @@ fun GenshinTouchOverlay(
 @Composable
 private fun CameraTouchLayer(
     sensitivity: Float,
+    forceLeftDrag: Boolean,
     controller: GenshinTouchController,
     modifier: Modifier = Modifier,
 ) {
@@ -386,7 +405,7 @@ private fun CameraTouchLayer(
     val pinchStepPx = with(density) { 28.dp.toPx() }
 
     Box(
-        modifier = modifier.pointerInput(sensitivity, dragSlopPx) {
+        modifier = modifier.pointerInput(sensitivity, forceLeftDrag, dragSlopPx) {
             awaitEachGesture {
                 val firstDown = awaitFirstDown(requireUnconsumed = true)
                 firstDown.consume()
@@ -537,9 +556,15 @@ private fun CameraTouchLayer(
                             val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
                             if (moved >= dragSlopPx) {
                                 longPressJob.cancel()
-                                dragging = true
-                                controller.beginCameraDrag(startPos.x, startPos.y, viewW, viewH)
-                                controller.moveCameraDelta(pos.x - lastPos.x, pos.y - lastPos.y, sensitivity)
+                                if (forceLeftDrag) {
+                                    leftDragging = true
+                                    controller.beginLeftDrag(startPos.x, startPos.y, viewW, viewH)
+                                    controller.moveLeftDrag(pos.x, pos.y, viewW, viewH)
+                                } else {
+                                    dragging = true
+                                    controller.beginCameraDrag(startPos.x, startPos.y, viewW, viewH)
+                                    controller.moveCameraDelta(pos.x - lastPos.x, pos.y - lastPos.y, sensitivity)
+                                }
                             }
                         } else {
                             controller.moveCameraDelta(pos.x - lastPos.x, pos.y - lastPos.y, sensitivity)
@@ -683,7 +708,9 @@ private fun RadialSkillCluster(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val slots = remember(config.mainButtonDiameterDp, config.subButtonDiameterDp) { config.buildSkillSlots() }
+    val slots = remember(config.mainButtonDiameterDp, config.subButtonDiameterDp, config.extraSlotCount) {
+        config.buildSkillSlots()
+    }
 
     // 각 스킬 버튼이 개별 자유 드래그될 수 있도록 전체 화면 기준 BottomEnd 정렬 Box 사용
     // (Box 자체에는 pointerInput이 없으므로 빈 영역 터치는 100% 게임으로 통과)

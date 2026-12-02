@@ -10,13 +10,14 @@ local DEFAULTS = {
     scale = 1.0,
     centerBarScale = 0.78,
     polestarScale = 0.72,
+    extraSlots = 0,
     maxFps = 45,
     renderScale = 0.85,
     hideDefaultBar = false,
     moveQuestLeft = true,
 }
 
--- 기본 부채꼴 초기 좌표 (BOTTOMRIGHT 기준, 이후 각 버튼을 자유롭게 드래그해 개별 저장)
+-- 기본 부채꼴 1~6 + 추가 자유 슬롯 7~12 초기 좌표 (BOTTOMRIGHT 기준, 각 버튼 개별 자유 드래그 저장)
 local function DefaultButtonPositions()
     local ax, ay, r = -96, 82, 166
     local angles = { 0, 6, 28, 50, 72, 94 }
@@ -32,16 +33,34 @@ local function DefaultButtonPositions()
             }
         end
     end
+    -- 추가 7~12번: 부채꼴 바깥쪽 2열 호 형태 (초기 겹침 없이 배치 후 자유 드래그)
+    local r2 = 248
+    local extraAngles = { 8, 26, 44, 62, 80, 98 }
+    for j = 1, 6 do
+        local rad = math.rad(extraAngles[j])
+        pos[6 + j] = {
+            x = math.floor(ax - r2 * math.cos(rad) + 0.5),
+            y = math.floor(ay + r2 * math.sin(rad) + 0.5),
+        }
+    end
     return pos
 end
 
+local MAX_SLOTS = 12
+
 local SLOTS = {
-    { index = 1, key = "F7",  label = "1", isMain = true  },
-    { index = 2, key = "F8",  label = "2", isMain = false },
-    { index = 3, key = "F9",  label = "3", isMain = false },
-    { index = 4, key = "F10", label = "4", isMain = false },
-    { index = 5, key = "F11", label = "5", isMain = false },
-    { index = 6, key = "F12", label = "6", isMain = false },
+    { index = 1,  key = "F7",             label = "1",  isMain = true  },
+    { index = 2,  key = "F8",             label = "2",  isMain = false },
+    { index = 3,  key = "F9",             label = "3",  isMain = false },
+    { index = 4,  key = "F10",            label = "4",  isMain = false },
+    { index = 5,  key = "F11",            label = "5",  isMain = false },
+    { index = 6,  key = "F12",            label = "6",  isMain = false },
+    { index = 7,  key = "HOME",           label = "7",  isMain = false, isExtra = true },
+    { index = 8,  key = "END",            label = "8",  isMain = false, isExtra = true },
+    { index = 9,  key = "PAGEUP",         label = "9",  isMain = false, isExtra = true },
+    { index = 10, key = "PAGEDOWN",       label = "10", isMain = false, isExtra = true },
+    { index = 11, key = "DELETE",         label = "11", isMain = false, isExtra = true },
+    { index = 12, key = "NUMPADMULTIPLY", label = "12", isMain = false, isExtra = true },
 }
 
 local db
@@ -60,6 +79,12 @@ local function CurrentFormIndex()
     return (GetShapeshiftForm and GetShapeshiftForm()) or 0
 end
 
+local function ActiveSlotCount()
+    local extra = (db and db.extraSlots) or 0
+    if extra < 0 then extra = 0 elseif extra > 6 then extra = 6 end
+    return 6 + extra
+end
+
 local function ApplyDefaults()
     if type(GenshinTouchBarDB) ~= "table" or (GenshinTouchBarDB.version or 1) < DB_VERSION then
         GenshinTouchBarDB = {}
@@ -73,7 +98,7 @@ local function ApplyDefaults()
         GenshinTouchBarDB.positions = DefaultButtonPositions()
     else
         local defPos = DefaultButtonPositions()
-        for i = 1, 6 do
+        for i = 1, MAX_SLOTS do
             if type(GenshinTouchBarDB.positions[i]) ~= "table" then
                 GenshinTouchBarDB.positions[i] = defPos[i]
             end
@@ -130,22 +155,30 @@ local function RebuildButtonSecureAction(btn)
     end
 
     if #customForms == 0 then
-        local actionBtn = _G["ActionButton" .. idx]
-        if actionBtn then
-            btn:SetAttribute("type", "click")
-            btn:SetAttribute("clickbutton", actionBtn)
+        if idx > 6 then
+            btn:SetAttribute("type", nil)
+            btn:SetAttribute("clickbutton", nil)
             btn:SetAttribute("macrotext", nil)
         else
-            btn:SetAttribute("type", "macro")
-            btn:SetAttribute("clickbutton", nil)
-            btn:SetAttribute("macrotext", "/click ActionButton" .. idx)
+            local actionBtn = _G["ActionButton" .. idx]
+            if actionBtn then
+                btn:SetAttribute("type", "click")
+                btn:SetAttribute("clickbutton", actionBtn)
+                btn:SetAttribute("macrotext", nil)
+            else
+                btn:SetAttribute("type", "macro")
+                btn:SetAttribute("clickbutton", nil)
+                btn:SetAttribute("macrotext", "/click ActionButton" .. idx)
+            end
         end
     else
-        local nostances = {}
-        for _, f in ipairs(customForms) do
-            table.insert(nostances, "nostance:" .. f)
+        if idx <= 6 then
+            local nostances = {}
+            for _, f in ipairs(customForms) do
+                table.insert(nostances, "nostance:" .. f)
+            end
+            table.insert(lines, "/click [" .. table.concat(nostances, ",") .. "] ActionButton" .. idx)
         end
-        table.insert(lines, "/click [" .. table.concat(nostances, ",") .. "] ActionButton" .. idx)
         btn:SetAttribute("type", "macro")
         btn:SetAttribute("clickbutton", nil)
         btn:SetAttribute("macrotext", table.concat(lines, "\n"))
@@ -242,7 +275,18 @@ local function UpdateButtonVisual(btn)
         return
     end
 
-    -- 커스텀 미등록 슬롯은 기존 ActionButton1~6 실시간 미러링
+    -- 7~12번 추가 슬롯은 미등록 시 빈 슬롯 표시
+    if btn.baseIndex > 6 then
+        btn.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+        btn.icon:SetVertexColor(0.7, 0.7, 0.7)
+        btn.icon:SetAlpha(0.35)
+        btn.icon:Show()
+        btn.cooldown:Clear()
+        btn.count:SetText("")
+        return
+    end
+
+    -- 1~6번 커스텀 미등록 슬롯은 기존 ActionButton1~6 실시간 미러링
     local action = ResolveActionSlot(btn.baseIndex)
     local texture = GetActionTexture(action)
     if texture then
@@ -295,10 +339,11 @@ local function SetUnlocked(state)
         return
     end
     unlocked = state
-    for i = 1, 6 do
+    local activeCount = ActiveSlotCount()
+    for i = 1, MAX_SLOTS do
         local ov = dragOverlays[i]
         if ov then
-            if unlocked then ov:Show() else ov:Hide() end
+            if unlocked and i <= activeCount then ov:Show() else ov:Hide() end
         end
     end
     UpdateAllVisuals()
@@ -418,7 +463,8 @@ local function UpdateNormalizedSync()
     local screenH = uiH * uiScale
 
     local sync = {}
-    for i = 1, 6 do
+    local activeCount = ActiveSlotCount()
+    for i = 1, activeCount do
         local btn = buttons[i]
         if btn then
             local cx, cy = btn:GetCenter()
@@ -471,6 +517,7 @@ local function ApplyLayoutAndBindings()
 
     ClearOverrideBindings(bindingOwner)
 
+    local activeCount = ActiveSlotCount()
     for i, spec in ipairs(SLOTS) do
         local btn = buttons[i]
         local size = spec.isMain and db.mainSize or db.subSize
@@ -480,9 +527,18 @@ local function ApplyLayoutAndBindings()
         btn:ClearAllPoints()
         btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", p.x, p.y)
 
-        RebuildButtonSecureAction(btn)
-        -- Android 오버레이가 쏘는 전용 키(F7~F12)를 각 원형 버튼에 바인딩 (PC 1~6 / F1~F5와 무충돌)
-        SetOverrideBindingClick(bindingOwner, true, spec.key, btn:GetName(), "LeftButton")
+        if i <= activeCount then
+            btn:Show()
+            RebuildButtonSecureAction(btn)
+            -- Android 오버레이 전용 키(1~6: F7~F12, 7~12: HOME/END/PAGEUP/PAGEDOWN/DELETE/NUMPADMULTIPLY)
+            SetOverrideBindingClick(bindingOwner, true, spec.key, btn:GetName(), "LeftButton")
+            if dragOverlays[i] then
+                if unlocked then dragOverlays[i]:Show() else dragOverlays[i]:Hide() end
+            end
+        else
+            btn:Hide()
+            if dragOverlays[i] then dragOverlays[i]:Hide() end
+        end
     end
 
     SetOverrideBinding(bindingOwner, false, "F", "INTERACTTARGET")
@@ -574,7 +630,7 @@ local function OpenSkillPicker()
 
     if not pickerFrame then
         local pf = CreateFrame("Frame", "GenshinTouchBarPickerFrame", UIParent, "BackdropTemplate")
-        pf:SetSize(440, 320)
+        pf:SetSize(440, 366)
         pf:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
         pf:SetFrameStrata("DIALOG")
         pf:SetMovable(true)
@@ -605,12 +661,14 @@ local function OpenSkillPicker()
         hint:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -15)
         hint:SetText("슬롯 선택 → 아래 스킬 탭")
 
-        -- 상단 1~6번 슬롯 선택 버튼
+        -- 상단 1~12번 슬롯 선택 버튼 (1~6: 1줄, 7~12: 2줄 - 추가 칸 활성화 시 표시)
         pf.slotBtns = {}
-        for i = 1, 6 do
+        for i = 1, MAX_SLOTS do
             local sb = CreateFrame("Button", nil, pf)
             sb:SetSize(46, 46)
-            sb:SetPoint("TOPLEFT", pf, "TOPLEFT", 18 + (i - 1) * 56, -38)
+            local row = math.floor((i - 1) / 6)
+            local col = (i - 1) % 6
+            sb:SetPoint("TOPLEFT", pf, "TOPLEFT", 18 + col * 56, -38 - row * 52)
 
             local bg = sb:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints(sb)
@@ -639,11 +697,11 @@ local function OpenSkillPicker()
             pf.slotBtns[i] = sb
         end
 
-        -- 현재 선택 슬롯을 PC 1~6 기본 연동으로 되돌리는 버튼
+        -- 현재 선택 슬롯을 기본 상태(1~6: PC연동 / 7~12: 비움)로 되돌리는 버튼
         local clearSlotBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
         clearSlotBtn:SetSize(72, 36)
         clearSlotBtn:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -43)
-        clearSlotBtn:SetText("PC연동")
+        clearSlotBtn:SetText("비우기")
         clearSlotBtn:SetScript("OnClick", function()
             if InCombatLockdown() then return end
             local form = CurrentFormIndex()
@@ -658,6 +716,7 @@ local function OpenSkillPicker()
         local scroll = CreateFrame("ScrollFrame", "GenshinTouchBarPickerScroll", pf, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -94)
         scroll:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -34, 48)
+        pf.scroll = scroll
 
         local content = CreateFrame("Frame", nil, scroll)
         content:SetSize(384, 300)
@@ -689,25 +748,37 @@ local function OpenSkillPicker()
 
         function pf:RefreshSlots()
             local form = CurrentFormIndex()
-            pf.title:SetText(string.format("스킬 변경 (현재 폼 %d)", form))
-            for i = 1, 6 do
+            local activeCount = ActiveSlotCount()
+            if pf.selectedSlot > activeCount then pf.selectedSlot = 1 end
+            pf.title:SetText(string.format("스킬 변경 (현재 폼 %d · %d칸)", form, activeCount))
+            if pf.scroll then
+                pf.scroll:ClearAllPoints()
+                pf.scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, activeCount > 6 and -144 or -94)
+                pf.scroll:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -34, 48)
+            end
+            for i = 1, MAX_SLOTS do
                 local sb = pf.slotBtns[i]
-                local custom = GetCustomEntry(form, i)
-                local tex = nil
-                if custom and custom.kind == "spell" then
-                    local spellRef = custom.spellId or custom.value
-                    tex = (C_Spell and C_Spell.GetSpellTexture and (C_Spell.GetSpellTexture(spellRef) or C_Spell.GetSpellTexture(custom.value)))
-                        or (GetSpellTexture and (GetSpellTexture(spellRef) or GetSpellTexture(custom.value)))
-                elseif custom and custom.kind == "item" then
-                    tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
+                if i <= activeCount then
+                    sb:Show()
+                    local custom = GetCustomEntry(form, i)
+                    local tex = nil
+                    if custom and custom.kind == "spell" then
+                        local spellRef = custom.spellId or custom.value
+                        tex = (C_Spell and C_Spell.GetSpellTexture and (C_Spell.GetSpellTexture(spellRef) or C_Spell.GetSpellTexture(custom.value)))
+                            or (GetSpellTexture and (GetSpellTexture(spellRef) or GetSpellTexture(custom.value)))
+                    elseif custom and custom.kind == "item" then
+                        tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
+                    elseif i <= 6 then
+                        tex = GetActionTexture(ResolveActionSlot(i))
+                    end
+                    sb.icon:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
+                    if i == pf.selectedSlot then
+                        sb.highlight:Show()
+                    else
+                        sb.highlight:Hide()
+                    end
                 else
-                    tex = GetActionTexture(ResolveActionSlot(i))
-                end
-                sb.icon:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
-                if i == pf.selectedSlot then
-                    sb.highlight:Show()
-                else
-                    sb.highlight:Hide()
+                    sb:Hide()
                 end
             end
         end
@@ -747,7 +818,7 @@ local function OpenSkillPicker()
                     RebuildButtonSecureAction(buttons[slotIdx])
                     UpdateButtonVisual(buttons[slotIdx])
                     -- 다음 슬롯으로 자동 이동해 연속 세팅이 편하도록 처리
-                    if pf.selectedSlot < 6 then
+                    if pf.selectedSlot < ActiveSlotCount() then
                         pf.selectedSlot = pf.selectedSlot + 1
                     end
                     pf:RefreshSlots()
@@ -777,7 +848,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 350)
+        f:SetSize(280, 386)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -809,6 +880,7 @@ local function ToggleConfigFrame()
             valueTexts.subSize:SetText("서브 크기: " .. db.subSize)
             valueTexts.scale:SetText(string.format("전체 스케일: %.2f", db.scale))
             valueTexts.polestarScale:SetText(string.format("폴스타 크기: %.2f", db.polestarScale or 0.72))
+            valueTexts.extraSlots:SetText(string.format("추가 칸 수: +%d (총 %d칸)", db.extraSlots or 0, ActiveSlotCount()))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
             end
@@ -847,11 +919,12 @@ local function ToggleConfigFrame()
         AddAdjustRow(-82,  "subSize",        4,    40,   110)
         AddAdjustRow(-116, "scale",          0.05, 0.6,  1.8)
         AddAdjustRow(-150, "polestarScale",  0.04, 0.45, 1.2)
+        AddAdjustRow(-184, "extraSlots",     1,    0,    6)
 
         -- 위치 수정 모드 / 고정 모드 토글
         local lockBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         lockBtn:SetSize(244, 30)
-        lockBtn:SetPoint("TOP", f, "TOP", 0, -186)
+        lockBtn:SetPoint("TOP", f, "TOP", 0, -220)
         lockBtn:SetScript("OnClick", function()
             SetUnlocked(not unlocked)
             RefreshLabels()
@@ -861,14 +934,14 @@ local function ToggleConfigFrame()
         -- 드래그 없이 탭 2번으로 모바일 전용 스킬 고르는 피커 열기
         local skillPickerBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         skillPickerBtn:SetSize(244, 30)
-        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -222)
+        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -256)
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
         -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%, '적용·저장' 클릭 시 반영)
         local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         perfBtn:SetSize(244, 30)
-        perfBtn:SetPoint("TOP", f, "TOP", 0, -258)
+        perfBtn:SetPoint("TOP", f, "TOP", 0, -292)
         perfBtn:SetScript("OnClick", function()
             local cur = db.maxFps or 45
             if cur <= 30 then
@@ -1071,7 +1144,7 @@ local function CreateRadialButtons()
 
         local ovLbl = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         ovLbl:SetPoint("CENTER")
-        ovLbl:SetText(spec.key)
+        ovLbl:SetText(spec.label)
 
         ov:SetScript("OnDragStart", function()
             if unlocked and not InCombatLockdown() then

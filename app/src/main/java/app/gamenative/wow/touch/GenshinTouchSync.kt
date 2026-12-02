@@ -10,8 +10,11 @@ import java.io.File
  * 정규화 좌표(sync)를 읽어 Android 투명 터치 원(1~6)의 위치와 크기를 1:1 자동 동기화한다.
  */
 object GenshinTouchSync {
-    private val SYNC_ENTRY_REGEX = Regex(""""([1-6]):([0-9.]+),([0-9.]+),([0-9.]+)"""")
-    private val SLOT_IDS = listOf("main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6")
+    private val SYNC_ENTRY_REGEX = Regex(""""(1[0-2]|[1-9]):([0-9.]+),([0-9.]+),([0-9.]+)"""")
+    private val SLOT_IDS = listOf(
+        "main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6",
+        "extra_7", "extra_8", "extra_9", "extra_10", "extra_11", "extra_12",
+    )
 
     data class SyncFileInfo(
         val file: File,
@@ -82,15 +85,16 @@ object GenshinTouchSync {
         val newPositions = current.customPositions.toMutableMap()
         var mainDiaDp = current.mainButtonDiameterDp
         var subDiaDp = current.subButtonDiameterDp
+        val maxIdx = (parsed.keys.maxOrNull() ?: 6).coerceIn(6, SLOT_IDS.size)
 
-        for (i in 1..6) {
+        for (i in 1..maxIdx) {
             val (nx, ny, nd) = parsed[i] ?: continue
             val pxFromLeft = renderOffsetX + nx * renderW
             val pxFromTop = renderOffsetY + (1f - ny) * renderH
             val pxFromBottom = viewH - pxFromTop
 
-            val endDp = ((viewW - pxFromLeft) / density).coerceIn(12f, 700f)
-            val bottomDp = (pxFromBottom / density).coerceIn(12f, 400f)
+            val endDp = ((viewW - pxFromLeft) / density).coerceIn(12f, 900f)
+            val bottomDp = (pxFromBottom / density).coerceIn(12f, 500f)
             val diaDp = ((nd * renderH) / density).coerceIn(36f, 130f)
 
             newPositions[SLOT_IDS[i - 1]] = SkillOffsetDp(endDp = endDp, bottomDp = bottomDp)
@@ -104,6 +108,7 @@ object GenshinTouchSync {
         return current.copy(
             mainButtonDiameterDp = mainDiaDp,
             subButtonDiameterDp = subDiaDp,
+            extraSlotCount = (maxIdx - 6).coerceIn(0, 6),
             customPositions = newPositions,
         )
     }

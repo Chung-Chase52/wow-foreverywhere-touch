@@ -43,6 +43,7 @@ data class GenshinTouchConfig(
     val auxBarEndDp: Float = 180f,
     val auxBarBottomDp: Float = 120f,
     val touchFeedbackAlpha: Float = 0.18f,
+    val extraSlotCount: Int = 0,
     val customPositions: Map<String, SkillOffsetDp> = emptyMap(),
 ) {
     /**
@@ -94,6 +95,26 @@ data class GenshinTouchConfig(
                 keycode = keycode,
                 angleDeg = minDeg + step * idx,
                 radiusScale = 1f,
+            )
+        }
+        val extraKeys = listOf(
+            "7" to XKeycode.KEY_HOME,
+            "8" to XKeycode.KEY_END,
+            "9" to XKeycode.KEY_PRIOR,
+            "10" to XKeycode.KEY_NEXT,
+            "11" to XKeycode.KEY_DEL,
+            "12" to XKeycode.KEY_KP_MULTIPLY,
+        )
+        val extraAngles = listOf(8f, 26f, 44f, 62f, 80f, 98f)
+        val activeExtra = extraSlotCount.coerceIn(0, extraKeys.size)
+        for (i in 0 until activeExtra) {
+            val (label, keycode) = extraKeys[i]
+            slots += RadialSkillSlot(
+                id = "extra_${i + 7}",
+                label = label,
+                keycode = keycode,
+                angleDeg = extraAngles[i],
+                radiusScale = 1.52f,
             )
         }
         return slots
@@ -151,13 +172,17 @@ data class GenshinTouchConfig(
 object GenshinTouchConfigStore {
     private const val PREF_NAME = "wow_genshin_touch_overlay"
     private const val CONFIG_VERSION = 4
+    private val ALL_SLOT_IDS = listOf(
+        "main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6",
+        "extra_7", "extra_8", "extra_9", "extra_10", "extra_11", "extra_12",
+    )
 
     fun load(context: Context): GenshinTouchConfig {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val d = GenshinTouchConfig()
         val storedVersion = prefs.getInt("configVersion", 1)
         val customPos = mutableMapOf<String, SkillOffsetDp>()
-        for (slotId in listOf("main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6")) {
+        for (slotId in ALL_SLOT_IDS) {
             val endKey = "pos_${slotId}_end"
             val botKey = "pos_${slotId}_bot"
             if (prefs.contains(endKey) && prefs.contains(botKey)) {
@@ -197,6 +222,7 @@ object GenshinTouchConfigStore {
             auxBarEndDp = prefs.getFloat("auxBarEndDp", d.auxBarEndDp),
             auxBarBottomDp = prefs.getFloat("auxBarBottomDp", d.auxBarBottomDp),
             touchFeedbackAlpha = prefs.getFloat("touchFeedbackAlpha", d.touchFeedbackAlpha),
+            extraSlotCount = prefs.getInt("extraSlotCount", d.extraSlotCount).coerceIn(0, 6),
             customPositions = customPos,
         )
     }
@@ -220,7 +246,8 @@ object GenshinTouchConfigStore {
             .putFloat("auxBarEndDp", config.auxBarEndDp)
             .putFloat("auxBarBottomDp", config.auxBarBottomDp)
             .putFloat("touchFeedbackAlpha", config.touchFeedbackAlpha)
-        for (slotId in listOf("main_f1", "sub_2", "sub_3", "sub_4", "sub_5", "sub_6")) {
+            .putInt("extraSlotCount", config.extraSlotCount.coerceIn(0, 6))
+        for (slotId in ALL_SLOT_IDS) {
             val pos = config.customPositions[slotId]
             if (pos != null) {
                 editor.putFloat("pos_${slotId}_end", pos.endDp)
