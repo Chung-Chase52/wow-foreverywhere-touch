@@ -111,15 +111,10 @@ fun GenshinTouchOverlay(
         }
     }
 
-    // 인게임 Lua에서 '저장·맞춤(/reload)'으로 SavedVariables가 갱신되면 자동으로 투명 터치 원을 1:1 정렬한다.
+    // 게임 시작 시 1회만 SavedVariables에서 자동 맞춤 수행 (주기적 디스크 폴링 제거로 배터리·발열 절감)
     LaunchedEffect(config.enabled, rootWidthPx, rootHeightPx) {
         if (!config.enabled || rootWidthPx <= 0f || rootHeightPx <= 0f) return@LaunchedEffect
-        while (true) {
-            if (!editMode) {
-                syncNow(force = false)
-            }
-            delay(2500L)
-        }
+        syncNow(force = false)
     }
 
     // 활성화 시 기존 Winlator 가상 패드(InputControlsView)를 숨기고,

@@ -10,6 +10,8 @@ local DEFAULTS = {
     scale = 1.0,
     centerBarScale = 0.78,
     polestarScale = 0.72,
+    maxFps = 45,
+    renderScale = 0.85,
     hideDefaultBar = false,
     moveQuestLeft = true,
 }
@@ -451,6 +453,15 @@ local function ApplyLayoutAndBindings()
         pcall(SetCVar, "GamePadEnable", "1")
         pcall(SetCVar, "GamePadFaceMovementMaxAngle", "180")
         pcall(SetCVar, "GamePadFaceMovementMaxAngleCombat", "180")
+        -- 모바일 발열/배터리 최적화 CVar 적용 (인게임 설정창에서 실시간 변경 가능)
+        pcall(SetCVar, "useMaxFPS", "1")
+        pcall(SetCVar, "maxFPS", tostring(db.maxFps or 45))
+        pcall(SetCVar, "maxFPSBk", "15")
+        pcall(SetCVar, "RenderScale", string.format("%.2f", db.renderScale or 0.85))
+        pcall(SetCVar, "shadowMode", "0")
+        pcall(SetCVar, "waterDetail", "0")
+        pcall(SetCVar, "sunShafts", "0")
+        pcall(SetCVar, "SSAOMode", "0")
     end
 
     ApplyDefaultBarVisibility()
@@ -740,7 +751,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 344)
+        f:SetSize(280, 384)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -775,6 +786,9 @@ local function ToggleConfigFrame()
             valueTexts.polestarScale:SetText(string.format("폴스타 크기: %.2f", db.polestarScale or 0.72))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
+            end
+            if f.perfBtn then
+                f.perfBtn:SetText(string.format("발열·절전: %d FPS / 해상도 %d%%", db.maxFps or 45, math.floor((db.renderScale or 0.85) * 100 + 0.5)))
             end
         end
 
@@ -826,6 +840,27 @@ local function ToggleConfigFrame()
         skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -256)
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
+
+        -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%)
+        local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        perfBtn:SetSize(244, 30)
+        perfBtn:SetPoint("TOP", f, "TOP", 0, -292)
+        perfBtn:SetScript("OnClick", function()
+            local cur = db.maxFps or 45
+            if cur <= 30 then
+                db.maxFps = 45
+                db.renderScale = 0.85
+            elseif cur <= 45 then
+                db.maxFps = 60
+                db.renderScale = 1.0
+            else
+                db.maxFps = 30
+                db.renderScale = 0.70
+            end
+            ApplyLayoutAndBindings()
+            RefreshLabels()
+        end)
+        f.perfBtn = perfBtn
 
         local resetBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         resetBtn:SetSize(74, 28)
