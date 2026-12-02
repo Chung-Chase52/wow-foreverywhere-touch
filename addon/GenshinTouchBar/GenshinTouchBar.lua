@@ -308,18 +308,19 @@ local hookedQuestFrames = {}
 local questWatcherTicker = nil
 
 local function DisableQuestieTrackerOfficially()
-    -- Questie 공식 API(Questie/Questie Modules/Tracker/QuestieTracker.lua)로 트래커만 깔끔하게 OFF
-    -- (지도/미니맵 퀘스트 아이콘은 그대로 유지되고 우측 목록 창만 제거됨)
-    local ql = _G["QuestieLoader"]
-    if ql and ql.ImportModule then
-        local ok, qt = pcall(ql.ImportModule, ql, "QuestieTracker")
-        if ok and qt and qt.Disable then
-            pcall(qt.Disable, qt)
-        end
-    end
+    -- 주의: QuestieTracker:Disable()은 내부에서 무조건 ReloadUI()를 호출하므로 절대 호출하지 않는다.
+    -- 대신 trackerEnabled = false + QuestieTracker:Hide() / Update()로 리로드 없이 트래커만 즉시 끈다.
     local q = _G["Questie"]
     if q and q.db and q.db.profile then
         q.db.profile.trackerEnabled = false
+    end
+    local ql = _G["QuestieLoader"]
+    if ql and ql.ImportModule then
+        local ok, qt = pcall(ql.ImportModule, ql, "QuestieTracker")
+        if ok and qt then
+            if qt.Hide then pcall(qt.Hide, qt) end
+            if qt.Update then pcall(qt.Update, qt) end
+        end
     end
 end
 
