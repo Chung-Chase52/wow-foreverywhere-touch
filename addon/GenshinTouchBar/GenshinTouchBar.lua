@@ -304,18 +304,36 @@ local function SetUnlocked(state)
 end
 
 local hookedQuestFrames = {}
+local questWatcherTicker = nil
 
-local function SuppressQuestFrame(frame)
+local function DisableQuestieTrackerOfficially()
+    -- Questie 공식 API(Questie/Questie Modules/Tracker/QuestieTracker.lua)로 트래커만 깔끔하게 OFF
+    -- (지도/미니맵 퀘스트 아이콘은 그대로 유지되고 우측 목록 창만 제거됨)
+    local ql = _G["QuestieLoader"]
+    if ql and ql.ImportModule then
+        local ok, qt = pcall(ql.ImportModule, ql, "QuestieTracker")
+        if ok and qt and qt.Disable then
+            pcall(qt.Disable, qt)
+        end
+    end
+    local q = _G["Questie"]
+    if q and q.db and q.db.profile then
+        q.db.profile.trackerEnabled = false
+    end
+end
+
+local function SuppressQuestFrame(frame, allowHide)
     if not frame then return end
-    if frame.Hide then pcall(frame.Hide, frame) end
+    if allowHide and frame.Hide and not InCombatLockdown() then
+        pcall(frame.Hide, frame)
+    end
     if frame.SetAlpha then pcall(frame.SetAlpha, frame, 0) end
     if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
-    -- Questie가 퀘스트 갱신마다 스스로 Show()를 다시 호출해도 즉시 재숨김
     if not hookedQuestFrames[frame] and hooksecurefunc and frame.Show then
         hookedQuestFrames[frame] = true
         hooksecurefunc(frame, "Show", function(self)
             if db and db.moveQuestLeft and _G["PolestarGuideFrame"] then
-                if not InCombatLockdown() then
+                if allowHide and not InCombatLockdown() then
                     pcall(self.Hide, self)
                 end
                 if self.SetAlpha then pcall(self.SetAlpha, self, 0) end
@@ -330,9 +348,15 @@ local function ApplyQuestAndPolestarLayout()
 
     local polestar = _G["PolestarGuideFrame"]
     if polestar and polestar.ClearAllPoints then
-        -- Polestar가 설치되어 있으면 기존 퀘스트 목록은 재표시까지 영구 차단
-        for _, qName in ipairs({ "Questie_BaseFrame", "ObjectiveTrackerFrame", "QuestWatchFrame" }) do
-            SuppressQuestFrame(_G[qName])
+        -- 1) Questie 공식 API로 트래커 비활성화 + Questie_BaseFrame 강제 숨김
+        DisableQuestieTrackerOfficially()
+        local qbf = _G["Questie_BaseFrame"]
+        if qbf then
+            SuppressQuestFrame(qbf, true)
+        end
+        -- 2) 블리자드 기본 추적기는 Taint 경고를 피하기 위해 Hide 대신 투명+마우스 통과 처리
+        for _, qName in ipairs({ "ObjectiveTrackerFrame", "QuestWatchFrame" }) do
+            SuppressQuestFrame(_G[qName], false)
         end
         local ps = db.polestarScale or 0.72
         if polestar.SetScale then
@@ -349,11 +373,25 @@ local function ApplyQuestAndPolestarLayout()
         qf:ClearAllPoints()
         qf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 18, -110)
     end
-    local otf = _G["ObjectiveTrackerFrame"] or _G["QuestWatchFrame"]
-    if otf and otf.ClearAllPoints then
-        otf:ClearAllPoints()
-        otf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 18, -110)
+end
+
+-- Questie DB 초기화가 로그인 후 5~15초 뒤에 끝나며 Questie_BaseFrame이 늦게 생성되므로
+-- 초기 24초간 2초 간격으로 감시해 생성되는 즉시 완벽하게 비활성화한다.
+local function StartQuestieSuppressionWatcher()
+    if questWatcherTicker and questWatcherTicker.Cancel then
+        questWatcherTicker:Cancel()
     end
+    if not (C_Timer and C_Timer.NewTicker) then return end
+    local ticks = 0
+    questWatcherTicker = C_Timer.NewTicker(2.0, function(ticker)
+        ticks = ticks + 1
+        ApplyQuestAndPolestarLayout()
+        local qbf = _G["Questie_BaseFrame"]
+        if (qbf and not qbf:IsShown() and hookedQuestFrames[qbf]) or ticks >= 12 then
+            ticker:Cancel()
+            questWatcherTicker = nil
+        end
+    end)
 end
 
 local function ApplyDefaultBarVisibility()
@@ -466,10 +504,7 @@ local function ApplyLayoutAndBindings()
 
     ApplyDefaultBarVisibility()
     ApplyQuestAndPolestarLayout()
-    if C_Timer and C_Timer.After then
-        C_Timer.After(1.5, ApplyQuestAndPolestarLayout)
-        C_Timer.After(3.5, ApplyQuestAndPolestarLayout)
-    end
+    StartQuestieSuppressionWatcher()
     UpdateAllVisuals()
     UpdateNormalizedSync()
 end
