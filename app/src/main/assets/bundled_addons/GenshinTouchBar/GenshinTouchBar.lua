@@ -678,15 +678,17 @@ local function OpenSkillPicker()
         pf.scrollContent = content
         pf.spellBtns = {}
 
-        -- 하단 닫기 / 저장·닫기
-        local saveCloseBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
+        -- 하단 닫기 / 영구 저장 (/reload) — SecureActionButtonTemplate + macrotext="/reload"로 보호 함수 차단 방지
+        local saveCloseBtn = CreateFrame("Button", "GenshinTouchBarPickerReloadBtn", pf, "UIPanelButtonTemplate, SecureActionButtonTemplate")
         saveCloseBtn:SetSize(130, 28)
         saveCloseBtn:SetPoint("BOTTOMLEFT", pf, "BOTTOMLEFT", 16, 12)
         saveCloseBtn:SetText("영구 저장 (/reload)")
-        saveCloseBtn:SetScript("OnClick", function()
+        saveCloseBtn:RegisterForClicks("AnyUp", "AnyDown")
+        saveCloseBtn:SetAttribute("type", "macro")
+        saveCloseBtn:SetAttribute("macrotext", "/reload")
+        saveCloseBtn:SetScript("PreClick", function()
             UpdateNormalizedSync()
             pf:Hide()
-            if ReloadUI then ReloadUI() end
         end)
 
         local closeBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
@@ -909,15 +911,17 @@ local function ToggleConfigFrame()
             RefreshLabels()
         end)
 
-        local saveSyncBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        local saveSyncBtn = CreateFrame("Button", "GenshinTouchBarConfigReloadBtn", f, "UIPanelButtonTemplate, SecureActionButtonTemplate")
         saveSyncBtn:SetSize(102, 28)
         saveSyncBtn:SetPoint("BOTTOM", f, "BOTTOM", 10, 14)
         saveSyncBtn:SetText("저장·맞춤")
-        saveSyncBtn:SetScript("OnClick", function()
+        saveSyncBtn:RegisterForClicks("AnyUp", "AnyDown")
+        saveSyncBtn:SetAttribute("type", "macro")
+        saveSyncBtn:SetAttribute("macrotext", "/reload")
+        saveSyncBtn:SetScript("PreClick", function()
             SetUnlocked(false)
             UpdateNormalizedSync()
             f:Hide()
-            if ReloadUI then ReloadUI() end
         end)
 
         local closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
