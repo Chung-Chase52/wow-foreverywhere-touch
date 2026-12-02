@@ -154,12 +154,12 @@ fun GenshinTouchOverlay(
                     ),
             )
 
-            // 2. 우측 하단 스킬 버튼들 (F1~F6, 편집 모드에서 각 버튼을 자유롭게 드래그해 배치)
+            // 2. 우측 하단 스킬 버튼들 (1~6, 꾹 누르면 연속 시전 + 편집 모드에서 자유 드래그 배치)
             RadialSkillCluster(
                 config = config,
                 editMode = editMode,
                 onSkillChange = { slot, pressed ->
-                    controller.setSkillPressed(slot.keycode, pressed)
+                    controller.setSkillPressed(slot.keycode, pressed, autoRepeat = true)
                 },
                 onSlotDragged = { slotId, newEndDp, newBottomDp ->
                     val updated = config.customPositions.toMutableMap()

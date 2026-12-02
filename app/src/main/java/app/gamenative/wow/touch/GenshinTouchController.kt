@@ -24,6 +24,7 @@ class GenshinTouchController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pressedWasd = mutableSetOf<XKeycode>()
     private val pressedSkills = mutableSetOf<XKeycode>()
+    private val repeatRunnables = mutableMapOf<XKeycode, Runnable>()
     private val gamepadState = GamepadState()
     private var analogActive = false
 
@@ -54,13 +55,28 @@ class GenshinTouchController(
         resetAnalogStick()
     }
 
-    fun setSkillPressed(keycode: XKeycode, pressed: Boolean) {
+    fun setSkillPressed(keycode: XKeycode, pressed: Boolean, autoRepeat: Boolean = false) {
         val xServer = xServerProvider() ?: return
         if (pressed) {
             if (pressedSkills.add(keycode)) {
                 xServer.injectKeyPress(keycode)
+                if (autoRepeat) {
+                    val runnable = object : Runnable {
+                        override fun run() {
+                            if (!pressedSkills.contains(keycode)) return
+                            val xs = xServerProvider() ?: return
+                            xs.injectKeyRelease(keycode)
+                            xs.injectKeyPress(keycode)
+                            mainHandler.postDelayed(this, 140L)
+                        }
+                    }
+                    repeatRunnables.remove(keycode)?.let { mainHandler.removeCallbacks(it) }
+                    repeatRunnables[keycode] = runnable
+                    mainHandler.postDelayed(runnable, 220L)
+                }
             }
         } else {
+            repeatRunnables.remove(keycode)?.let { mainHandler.removeCallbacks(it) }
             if (pressedSkills.remove(keycode)) {
                 xServer.injectKeyRelease(keycode)
             }
@@ -143,6 +159,10 @@ class GenshinTouchController(
         endCameraDrag()
         releaseWasd()
         resetAnalogStick()
+        for (r in repeatRunnables.values) {
+            mainHandler.removeCallbacks(r)
+        }
+        repeatRunnables.clear()
         val xServer = xServerProvider()
         if (xServer != null) {
             for (k in pressedSkills.toList()) {
