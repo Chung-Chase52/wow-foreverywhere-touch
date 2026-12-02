@@ -1206,17 +1206,148 @@ local function EnsureGamepadEnabled()
     end
 end
 
+local mapNavHooked = false
+local mapNavActive = false
+
+-- 지도(WorldMapFrame)에 '네비 찍기' / '네비 해제' 버튼을 추가해
+-- Ctrl/Alt/Shift 키 없이 터치만으로 Polestar 길안내(Nav API)를 바로 설정한다.
+local function SetupWorldMapNavButtons()
+    if mapNavHooked then return end
+    local wmf = _G["WorldMapFrame"]
+    if not wmf then return end
+    mapNavHooked = true
+
+    local container = wmf.ScrollContainer or wmf
+
+    local navOverlay = CreateFrame("Button", "GenshinTouchBarMapNavOverlay", container)
+    navOverlay:SetAllPoints(container)
+    navOverlay:SetFrameStrata("DIALOG")
+    navOverlay:SetFrameLevel(90)
+    navOverlay:EnableMouse(true)
+    navOverlay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+    local tint = navOverlay:CreateTexture(nil, "BACKGROUND")
+    tint:SetAllPoints(navOverlay)
+    tint:SetColorTexture(0.05, 0.45, 0.85, 0.12)
+
+    local bannerBg = navOverlay:CreateTexture(nil, "ARTWORK")
+    bannerBg:SetSize(250, 28)
+    bannerBg:SetPoint("TOP", navOverlay, "TOP", 0, -10)
+    bannerBg:SetColorTexture(0.05, 0.12, 0.24, 0.88)
+
+    local bannerTxt = navOverlay:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    bannerTxt:SetPoint("CENTER", bannerBg, "CENTER", 0, 0)
+    bannerTxt:SetText("|cff38bdf8지도에서 목적지를 터치하세요|r")
+    navOverlay:Hide()
+
+    local navBtn = CreateFrame("Button", "GenshinTouchBarMapNavBtn", wmf, "UIPanelButtonTemplate")
+    navBtn:SetSize(96, 26)
+    navBtn:SetFrameStrata("DIALOG")
+    navBtn:SetFrameLevel(95)
+    navBtn:SetPoint("TOPRIGHT", wmf, "TOPRIGHT", -44, -28)
+    navBtn:SetText("네비 찍기")
+
+    local clearBtn = CreateFrame("Button", "GenshinTouchBarMapNavClearBtn", wmf, "UIPanelButtonTemplate")
+    clearBtn:SetSize(74, 26)
+    clearBtn:SetFrameStrata("DIALOG")
+    clearBtn:SetFrameLevel(95)
+    clearBtn:SetPoint("RIGHT", navBtn, "LEFT", -6, 0)
+    clearBtn:SetText("네비 해제")
+
+    local function SetMapNavMode(enabled)
+        mapNavActive = enabled
+        if enabled then
+            navOverlay:Show()
+            navBtn:SetText("|cff38bdf8찍는 중...|r")
+        else
+            navOverlay:Hide()
+            navBtn:SetText("네비 찍기")
+        end
+    end
+
+    navBtn:SetScript("OnClick", function()
+        SetMapNavMode(not mapNavActive)
+    end)
+
+    clearBtn:SetScript("OnClick", function()
+        SetMapNavMode(false)
+        local ps = _G["Polestar"]
+        if ps and ps.Nav and ps.Nav.API and ps.Nav.API.Cancel then
+            pcall(ps.Nav.API.Cancel, "GenshinTouchBar")
+        end
+        if C_Map and C_Map.ClearUserWaypoint then
+            pcall(C_Map.ClearUserWaypoint)
+        end
+        print("|cff38bdf8[GenshinTouchBar]|r 길안내 목적지를 해제했습니다.")
+    end)
+
+    navOverlay:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+            SetMapNavMode(false)
+            return
+        end
+        local mapID = wmf.GetMapID and wmf:GetMapID()
+        local x, y
+        if wmf.GetNormalizedCursorPosition then
+            x, y = wmf:GetNormalizedCursorPosition()
+        end
+        if (not x or not y) and container.GetNormalizedCursorPosition then
+            x, y = container:GetNormalizedCursorPosition()
+        end
+        if not mapID or not x or not y or x < 0 or x > 1 or y < 0 or y > 1 then
+            print("|cff38bdf8[GenshinTouchBar]|r 지도 영역 안쪽을 터치해 주세요.")
+            return
+        end
+
+        local mapInfo = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+        local zoneName = (mapInfo and mapInfo.name) or "목적지"
+        local label = string.format("%s (%.1f, %.1f)", zoneName, x * 100, y * 100)
+
+        local navigated = false
+        local ps = _G["Polestar"]
+        if ps and ps.Nav and ps.Nav.API and ps.Nav.API.Navigate then
+            local ok, res = pcall(ps.Nav.API.Navigate, "GenshinTouchBar", mapID, x, y, label)
+            if ok and res then
+                navigated = true
+            end
+        end
+        if not navigated and C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+            local pt = UiMapPoint.CreateFromCoordinates(mapID, x, y)
+            if pt then
+                pcall(C_Map.SetUserWaypoint, pt)
+                if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                    pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+                end
+                navigated = true
+            end
+        end
+
+        SetMapNavMode(false)
+        if navigated then
+            print("|cff38bdf8[GenshinTouchBar]|r 네비 설정 완료: " .. label)
+        else
+            print("|cff38bdf8[GenshinTouchBar]|r 이 지역은 길안내를 찍을 수 없습니다. (지역 지도로 들어가서 찍어주세요)")
+        end
+    end)
+
+    wmf:HookScript("OnHide", function()
+        SetMapNavMode(false)
+    end)
+end
+
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         ApplyDefaults()
         EnsureGamepadEnabled()
         CreateRadialButtons()
         ApplyLayoutAndBindings()
+        SetupWorldMapNavButtons()
     elseif event == "PLAYER_ENTERING_WORLD" then
         EnsureGamepadEnabled()
         ApplyGameplayAndGraphicsCVars()
         ApplyLayoutAndBindings()
         StartQuestieSuppressionWatcher()
+        SetupWorldMapNavButtons()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
             ApplyLayoutAndBindings()

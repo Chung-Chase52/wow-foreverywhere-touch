@@ -48,6 +48,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
@@ -99,8 +102,41 @@ fun GenshinTouchOverlay(
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var lastSyncedTimestamp by remember { mutableStateOf(0L) }
     var pendingReloadSyncToken by remember { mutableStateOf(0) }
+    var resumeToken by remember { mutableStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val controller = remember { GenshinTouchController(xServerProvider) }
+
+    // 백그라운드 전환/복귀 시 눌린 입력을 정리하고 조이스틱·터치 오버레이 상태를 재초기화한다.
+    DisposableEffect(lifecycleOwner, config.enabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    controller.releaseAll()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    controller.releaseAll()
+                    if (config.enabled) {
+                        controller.reassertVirtualGamepad()
+                        PluviaApp.inputControlsView?.let { ic ->
+                            if (ic.visibility != View.GONE) ic.visibility = View.GONE
+                        }
+                        PluviaApp.touchpadView?.let { tp ->
+                            tp.setTouchscreenMouseDisabled(false)
+                            tp.setTouchscreenMode(true)
+                            tp.setMoveCursorToTouchpoint(true)
+                        }
+                        resumeToken++
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     fun syncNow(force: Boolean = false): Boolean {
         if (rootWidthPx <= 0f || rootHeightPx <= 0f) return false
@@ -191,6 +227,7 @@ fun GenshinTouchOverlay(
             VirtualJoystickPad(
                 config = config,
                 editMode = editMode,
+                resumeToken = resumeToken,
                 onMove = { nx, ny ->
                     controller.updateJoystick(nx, ny, config.joyDeadzone, config.joystickMode)
                 },
@@ -596,6 +633,7 @@ private fun CameraTouchLayer(
 private fun VirtualJoystickPad(
     config: GenshinTouchConfig,
     editMode: Boolean,
+    resumeToken: Int,
     onMove: (Float, Float) -> Unit,
     onRelease: () -> Unit,
     onDragPosition: (Float, Float) -> Unit,
@@ -612,10 +650,16 @@ private fun VirtualJoystickPad(
     var curStartDp by remember(config.joyMarginStartDp) { mutableFloatStateOf(config.joyMarginStartDp) }
     var curBottomDp by remember(config.joyMarginBottomDp) { mutableFloatStateOf(config.joyMarginBottomDp) }
 
+    LaunchedEffect(resumeToken) {
+        active = false
+        knobOffsetX = 0f
+        knobOffsetY = 0f
+    }
+
     Box(
         modifier = modifier
             .size(config.joySizeDp.dp)
-            .pointerInput(config.joySizeDp, config.joyDeadzone, config.joystickMode, editMode) {
+            .pointerInput(config.joySizeDp, config.joyDeadzone, config.joystickMode, editMode, resumeToken) {
                 if (editMode) {
                     detectDragGestures(
                         onDragEnd = { onDragPositionEnd() },
@@ -648,23 +692,25 @@ private fun VirtualJoystickPad(
                             onMove(nx, ny)
                         }
 
-                        dispatch(down.position)
+                        try {
+                            dispatch(down.position)
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
                                 change.consume()
-                                break
+                                dispatch(change.position)
                             }
-                            change.consume()
-                            dispatch(change.position)
+                        } finally {
+                            active = false
+                            knobOffsetX = 0f
+                            knobOffsetY = 0f
+                            onRelease()
                         }
-
-                        active = false
-                        knobOffsetX = 0f
-                        knobOffsetY = 0f
-                        onRelease()
                     }
                 }
             },

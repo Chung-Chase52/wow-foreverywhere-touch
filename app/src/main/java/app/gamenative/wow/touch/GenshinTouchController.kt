@@ -315,4 +315,14 @@ class GenshinTouchController(
         gamepadState.updateThumbstick(false, 0f, 0f)
         xServerProvider()?.winHandler?.sendVirtualGamepadState(gamepadState)
     }
+
+    /**
+     * 백그라운드 복귀(ON_RESUME) 시 가상 게임패드 연결 플래그와 중립 상태를 재전송해
+     * 좌측 아날로그 조이스틱이 먹통이 되는 현상을 방지한다.
+     */
+    fun reassertVirtualGamepad() {
+        analogActive = false
+        gamepadState.updateThumbstick(false, 0f, 0f)
+        xServerProvider()?.winHandler?.sendVirtualGamepadState(gamepadState)
+    }
 }
