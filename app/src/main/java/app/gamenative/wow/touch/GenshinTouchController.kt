@@ -55,6 +55,14 @@ class GenshinTouchController(
         resetAnalogStick()
     }
 
+    fun tapKey(keycode: XKeycode) {
+        val xServer = xServerProvider() ?: return
+        xServer.injectKeyPress(keycode)
+        mainHandler.postDelayed({
+            xServerProvider()?.injectKeyRelease(keycode)
+        }, 40L)
+    }
+
     fun setSkillPressed(keycode: XKeycode, pressed: Boolean, autoRepeat: Boolean = false) {
         val xServer = xServerProvider() ?: return
         if (pressed) {

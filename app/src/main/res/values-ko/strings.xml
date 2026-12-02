@@ -717,4 +717,5 @@
     <string name="genshin_touch_btn_map">지도</string>
     <string name="genshin_touch_btn_esc">ESC</string>
     <string name="genshin_touch_sync">자동 맞춤</string>
+    <string name="genshin_touch_addon_settings">스킬 설정 ⚙</string>
 </resources>

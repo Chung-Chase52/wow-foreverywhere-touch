@@ -259,6 +259,14 @@ fun GenshinTouchOverlay(
                     onClick = { menuExpanded = !menuExpanded },
                 )
 
+                if (config.enabled) {
+                    OverlayChip(
+                        text = stringResource(R.string.genshin_touch_addon_settings),
+                        active = false,
+                        onClick = { controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT) },
+                    )
+                }
+
                 if (menuExpanded) {
                     OverlayChip(
                         text = if (config.enabled) {

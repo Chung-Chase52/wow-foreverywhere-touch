@@ -442,6 +442,9 @@ local function ApplyLayoutAndBindings()
     end
 
     SetOverrideBinding(bindingOwner, false, "F", "INTERACTTARGET")
+    if configToggleBtn then
+        SetOverrideBindingClick(bindingOwner, true, "INSERT", configToggleBtn:GetName(), "LeftButton")
+    end
     if SetCVar then
         pcall(SetCVar, "SoftTargetInteract", "3")
         pcall(SetCVar, "InputDeviceInterfaceStyle", "0")
@@ -1038,17 +1041,10 @@ local function CreateRadialButtons()
         buttons[i] = btn
     end
 
-    -- 메인 버튼 아래 터치 가능한 배지: 누르면 설정창(위치 수정/고정/크기 조절) 열림
-    configToggleBtn = CreateFrame("Button", "GenshinTouchBarConfigBtn", buttons[1])
-    configToggleBtn:SetSize(74, 22)
-    configToggleBtn:SetPoint("TOP", buttons[1], "BOTTOM", 0, -2)
-    local cbg = configToggleBtn:CreateTexture(nil, "BACKGROUND")
-    cbg:SetAllPoints(configToggleBtn)
-    cbg:SetColorTexture(0.05, 0.09, 0.16, 0.78)
-    local clbl = configToggleBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    clbl:SetPoint("CENTER")
-    clbl:SetText("SET 1 ⚙")
-    configToggleBtn.label = clbl
+    -- 상단 Android '스킬 설정' 칩(INSERT 키)으로만 여는 숨겨진 설정 트리거 버튼 (우측 하단 배지 제거)
+    configToggleBtn = CreateFrame("Button", "GenshinTouchBarConfigBtn", UIParent)
+    configToggleBtn:SetSize(1, 1)
+    configToggleBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
     configToggleBtn:SetScript("OnClick", ToggleConfigFrame)
 end
 
