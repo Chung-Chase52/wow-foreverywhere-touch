@@ -97,13 +97,14 @@ fun GenshinTouchOverlay(
     var rootWidthPx by remember { mutableFloatStateOf(0f) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var lastSyncedTimestamp by remember { mutableStateOf(0L) }
+    var pendingReloadSyncToken by remember { mutableStateOf(0) }
 
     val controller = remember { GenshinTouchController(xServerProvider) }
 
-    fun syncNow(force: Boolean = false) {
-        if (rootWidthPx <= 0f || rootHeightPx <= 0f) return
-        val info = GenshinTouchSync.findLatestSavedVariables() ?: return
-        if (!force && info.lastModified <= lastSyncedTimestamp) return
+    fun syncNow(force: Boolean = false): Boolean {
+        if (rootWidthPx <= 0f || rootHeightPx <= 0f) return false
+        val info = GenshinTouchSync.findLatestSavedVariables() ?: return false
+        if (!force && info.lastModified <= lastSyncedTimestamp) return false
         val synced = GenshinTouchSync.applySyncToConfig(
             file = info.file,
             current = config,
@@ -116,13 +117,24 @@ fun GenshinTouchOverlay(
             lastSyncedTimestamp = info.lastModified
             config = synced
             GenshinTouchConfigStore.save(context, synced)
+            return true
         }
+        return false
     }
 
-    // 게임 시작 시 1회만 SavedVariables에서 자동 맞춤 수행 (주기적 디스크 폴링 제거로 배터리·발열 절감)
+    // 게임 시작 시 1회만 SavedVariables에서 자동 맞춤 수행 (평소 주기적 디스크 폴링 제거로 배터리·발열 절감)
     LaunchedEffect(config.enabled, rootWidthPx, rootHeightPx) {
         if (!config.enabled || rootWidthPx <= 0f || rootHeightPx <= 0f) return@LaunchedEffect
         syncNow(force = false)
+    }
+
+    // 인게임 '스킬 설정 ⚙'을 연 뒤 '/reload'로 SavedVariables가 갱신되면 자동으로 Android 터치 원을 1회 재동기화
+    LaunchedEffect(pendingReloadSyncToken) {
+        if (pendingReloadSyncToken == 0) return@LaunchedEffect
+        repeat(20) {
+            delay(2500L)
+            if (syncNow(force = false)) return@LaunchedEffect
+        }
     }
 
     // 활성화 시 기존 Winlator 가상 패드(InputControlsView)를 숨기고,
@@ -266,7 +278,10 @@ fun GenshinTouchOverlay(
                     OverlayChip(
                         text = stringResource(R.string.genshin_touch_addon_settings),
                         active = false,
-                        onClick = { controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT) },
+                        onClick = {
+                            controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
+                            pendingReloadSyncToken++
+                        },
                     )
                 }
 

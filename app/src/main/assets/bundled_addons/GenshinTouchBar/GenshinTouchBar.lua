@@ -188,22 +188,23 @@ local function UpdateButtonVisual(btn)
     if custom and custom.kind and custom.value then
         local tex, start, duration, enable, usable, noMana, count
         if custom.kind == "spell" then
-            tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(custom.value))
-                or (GetSpellTexture and GetSpellTexture(custom.value))
+            local spellRef = custom.spellId or custom.value
+            tex = (C_Spell and C_Spell.GetSpellTexture and (C_Spell.GetSpellTexture(spellRef) or C_Spell.GetSpellTexture(custom.value)))
+                or (GetSpellTexture and (GetSpellTexture(spellRef) or GetSpellTexture(custom.value)))
             if C_Spell and C_Spell.GetSpellCooldown then
-                local cd = C_Spell.GetSpellCooldown(custom.value)
+                local cd = C_Spell.GetSpellCooldown(spellRef) or C_Spell.GetSpellCooldown(custom.value)
                 if cd then start, duration, enable = cd.startTime, cd.duration, cd.isEnabled and 1 or 0 end
             elseif GetSpellCooldown then
-                start, duration, enable = GetSpellCooldown(custom.value)
+                start, duration, enable = GetSpellCooldown(spellRef)
             end
             if C_Spell and C_Spell.IsSpellUsable then
-                usable, noMana = C_Spell.IsSpellUsable(custom.value)
+                usable, noMana = C_Spell.IsSpellUsable(spellRef)
             elseif IsUsableSpell then
-                usable, noMana = IsUsableSpell(custom.value)
+                usable, noMana = IsUsableSpell(spellRef)
             else
                 usable = true
             end
-            count = (GetSpellCount and GetSpellCount(custom.value)) or 0
+            count = (GetSpellCount and GetSpellCount(spellRef)) or 0
         elseif custom.kind == "item" then
             tex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(custom.itemId or custom.value))
                 or (GetItemIcon and GetItemIcon(custom.itemId or custom.value))
@@ -433,6 +434,33 @@ local function UpdateNormalizedSync()
     db.sync = sync
 end
 
+local function SetCVarIfChanged(name, value)
+    if not SetCVar then return end
+    local strVal = tostring(value)
+    local cur = GetCVar and GetCVar(name)
+    if cur == strVal then return end
+    pcall(SetCVar, name, strVal)
+end
+
+-- 그래픽 CVar(RenderScale/shadowMode 등)는 호출할 때마다 화면이 깜빡이며 재초기화되므로
+-- 값이 실제로 다를 때만, 그리고 로그인 1회 또는 '적용·저장' 버튼을 눌렀을 때만 실행한다.
+local function ApplyGameplayAndGraphicsCVars()
+    if not SetCVar or not db then return end
+    SetCVarIfChanged("SoftTargetInteract", "3")
+    SetCVarIfChanged("InputDeviceInterfaceStyle", "0")
+    SetCVarIfChanged("GamePadEnable", "1")
+    SetCVarIfChanged("GamePadFaceMovementMaxAngle", "180")
+    SetCVarIfChanged("GamePadFaceMovementMaxAngleCombat", "180")
+    SetCVarIfChanged("useMaxFPS", "1")
+    SetCVarIfChanged("maxFPS", tostring(db.maxFps or 45))
+    SetCVarIfChanged("maxFPSBk", "15")
+    SetCVarIfChanged("RenderScale", string.format("%.2f", db.renderScale or 0.85))
+    SetCVarIfChanged("shadowMode", "0")
+    SetCVarIfChanged("waterDetail", "0")
+    SetCVarIfChanged("sunShafts", "0")
+    SetCVarIfChanged("SSAOMode", "0")
+end
+
 local function ApplyLayoutAndBindings()
     if InCombatLockdown() then
         pendingLayout = true
@@ -460,26 +488,9 @@ local function ApplyLayoutAndBindings()
     if configToggleBtn then
         SetOverrideBindingClick(bindingOwner, true, "INSERT", configToggleBtn:GetName(), "LeftButton")
     end
-    if SetCVar then
-        pcall(SetCVar, "SoftTargetInteract", "3")
-        pcall(SetCVar, "InputDeviceInterfaceStyle", "0")
-        pcall(SetCVar, "GamePadEnable", "1")
-        pcall(SetCVar, "GamePadFaceMovementMaxAngle", "180")
-        pcall(SetCVar, "GamePadFaceMovementMaxAngleCombat", "180")
-        -- 모바일 발열/배터리 최적화 CVar 적용 (인게임 설정창에서 실시간 변경 가능)
-        pcall(SetCVar, "useMaxFPS", "1")
-        pcall(SetCVar, "maxFPS", tostring(db.maxFps or 45))
-        pcall(SetCVar, "maxFPSBk", "15")
-        pcall(SetCVar, "RenderScale", string.format("%.2f", db.renderScale or 0.85))
-        pcall(SetCVar, "shadowMode", "0")
-        pcall(SetCVar, "waterDetail", "0")
-        pcall(SetCVar, "sunShafts", "0")
-        pcall(SetCVar, "SSAOMode", "0")
-    end
 
     ApplyDefaultBarVisibility()
     ApplyQuestAndPolestarLayout()
-    StartQuestieSuppressionWatcher()
     UpdateAllVisuals()
     UpdateNormalizedSync()
 end
@@ -653,15 +664,16 @@ local function OpenSkillPicker()
         pf.scrollContent = content
         pf.spellBtns = {}
 
-        -- 하단 닫기 / 영구 저장 (/reload) — SecureActionButtonTemplate + macrotext="/reload"로 보호 함수 차단 방지
+        -- 하단 닫기 / 적용·저장 (/reload) — SecureActionButtonTemplate + macrotext="/reload"로 보호 함수 차단 방지
         local saveCloseBtn = CreateFrame("Button", "GenshinTouchBarPickerReloadBtn", pf, "UIPanelButtonTemplate, SecureActionButtonTemplate")
-        saveCloseBtn:SetSize(130, 28)
+        saveCloseBtn:SetSize(140, 28)
         saveCloseBtn:SetPoint("BOTTOMLEFT", pf, "BOTTOMLEFT", 16, 12)
-        saveCloseBtn:SetText("영구 저장 (/reload)")
-        saveCloseBtn:RegisterForClicks("AnyUp", "AnyDown")
+        saveCloseBtn:SetText("적용·저장 (/reload)")
+        saveCloseBtn:RegisterForClicks("AnyUp")
         saveCloseBtn:SetAttribute("type", "macro")
         saveCloseBtn:SetAttribute("macrotext", "/reload")
         saveCloseBtn:SetScript("PreClick", function()
+            ApplyGameplayAndGraphicsCVars()
             UpdateNormalizedSync()
             pf:Hide()
         end)
@@ -682,8 +694,9 @@ local function OpenSkillPicker()
                 local custom = GetCustomEntry(form, i)
                 local tex = nil
                 if custom and custom.kind == "spell" then
-                    tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(custom.value))
-                        or (GetSpellTexture and GetSpellTexture(custom.value))
+                    local spellRef = custom.spellId or custom.value
+                    tex = (C_Spell and C_Spell.GetSpellTexture and (C_Spell.GetSpellTexture(spellRef) or C_Spell.GetSpellTexture(custom.value)))
+                        or (GetSpellTexture and (GetSpellTexture(spellRef) or GetSpellTexture(custom.value)))
                 elseif custom and custom.kind == "item" then
                     tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
                 else
@@ -851,7 +864,7 @@ local function ToggleConfigFrame()
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
-        -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%)
+        -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%, '적용·저장' 클릭 시 반영)
         local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         perfBtn:SetSize(244, 30)
         perfBtn:SetPoint("TOP", f, "TOP", 0, -258)
@@ -867,7 +880,6 @@ local function ToggleConfigFrame()
                 db.maxFps = 30
                 db.renderScale = 0.70
             end
-            ApplyLayoutAndBindings()
             RefreshLabels()
         end)
         f.perfBtn = perfBtn
@@ -885,14 +897,15 @@ local function ToggleConfigFrame()
         end)
 
         local saveSyncBtn = CreateFrame("Button", "GenshinTouchBarConfigReloadBtn", f, "UIPanelButtonTemplate, SecureActionButtonTemplate")
-        saveSyncBtn:SetSize(102, 28)
+        saveSyncBtn:SetSize(112, 28)
         saveSyncBtn:SetPoint("BOTTOM", f, "BOTTOM", 10, 14)
-        saveSyncBtn:SetText("저장·맞춤")
-        saveSyncBtn:RegisterForClicks("AnyUp", "AnyDown")
+        saveSyncBtn:SetText("적용·저장")
+        saveSyncBtn:RegisterForClicks("AnyUp")
         saveSyncBtn:SetAttribute("type", "macro")
         saveSyncBtn:SetAttribute("macrotext", "/reload")
         saveSyncBtn:SetScript("PreClick", function()
             SetUnlocked(false)
+            ApplyGameplayAndGraphicsCVars()
             UpdateNormalizedSync()
             f:Hide()
         end)
@@ -1127,7 +1140,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ApplyLayoutAndBindings()
     elseif event == "PLAYER_ENTERING_WORLD" then
         EnsureGamepadEnabled()
+        ApplyGameplayAndGraphicsCVars()
         ApplyLayoutAndBindings()
+        StartQuestieSuppressionWatcher()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
             ApplyLayoutAndBindings()
