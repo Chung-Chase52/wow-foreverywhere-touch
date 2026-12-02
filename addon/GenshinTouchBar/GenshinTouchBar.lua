@@ -395,37 +395,12 @@ local function StartQuestieSuppressionWatcher()
 end
 
 local function ApplyDefaultBarVisibility()
-    if InCombatLockdown() then
-        pendingLayout = true
-        return
-    end
-    local bar = MainMenuBar or MainActionBar
-    if not bar then return end
-    if db.hideDefaultBar then
-        bar:Hide()
-    else
-        bar:Show()
-        -- 하단 PC 액션바를 중앙 안쪽으로 컴팩트하게 모아 좌측 조이스틱·우측 부채꼴과 겹치지 않게 한다.
-        local s = db.centerBarScale or 0.78
-        pcall(bar.SetScale, bar, s)
-        for _, name in ipairs({
-            "MultiBarBottomLeft",
-            "MultiBarBottomRight",
-            "StanceBarFrame",
-            "StanceBar",
-            "PetActionBarFrame",
-            "PetActionBar",
-        }) do
-            local f = _G[name]
-            if f and f.SetScale then
-                pcall(f.SetScale, f, s)
-            end
-        end
-        -- 좌우 장식 독수리(그리핀) 숨김으로 여유 공간 확보
-        for _, capName in ipairs({ "MainMenuBarLeftEndCap", "MainMenuBarRightEndCap" }) do
-            local cap = _G[capName]
-            if cap and cap.Hide then cap:Hide() end
-        end
+    -- MainMenuBar / MultiBarBottomLeft 등은 블리자드 보안(Protected) 프레임이므로
+    -- 애드온에서 Show()/Hide()/SetScale()을 직접 호출하면 전투 진입 시 Taint로 하단 바가 사라진다.
+    -- 순수 장식 텍스처(그리핀)만 투명 처리해 Taint를 0%로 유지한다.
+    for _, capName in ipairs({ "MainMenuBarLeftEndCap", "MainMenuBarRightEndCap" }) do
+        local cap = _G[capName]
+        if cap and cap.SetAlpha then pcall(cap.SetAlpha, cap, 0) end
     end
 end
 
@@ -788,7 +763,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 384)
+        f:SetSize(280, 350)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -819,7 +794,6 @@ local function ToggleConfigFrame()
             valueTexts.mainSize:SetText("메인 크기: " .. db.mainSize)
             valueTexts.subSize:SetText("서브 크기: " .. db.subSize)
             valueTexts.scale:SetText(string.format("전체 스케일: %.2f", db.scale))
-            valueTexts.centerBarScale:SetText(string.format("하단바 크기: %.2f", db.centerBarScale or 0.78))
             valueTexts.polestarScale:SetText(string.format("폴스타 크기: %.2f", db.polestarScale or 0.72))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
@@ -858,13 +832,12 @@ local function ToggleConfigFrame()
         AddAdjustRow(-48,  "mainSize",       4,    56,   140)
         AddAdjustRow(-82,  "subSize",        4,    40,   110)
         AddAdjustRow(-116, "scale",          0.05, 0.6,  1.8)
-        AddAdjustRow(-150, "centerBarScale", 0.04, 0.50, 1.0)
-        AddAdjustRow(-184, "polestarScale",  0.04, 0.45, 1.2)
+        AddAdjustRow(-150, "polestarScale",  0.04, 0.45, 1.2)
 
         -- 위치 수정 모드 / 고정 모드 토글
         local lockBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         lockBtn:SetSize(244, 30)
-        lockBtn:SetPoint("TOP", f, "TOP", 0, -220)
+        lockBtn:SetPoint("TOP", f, "TOP", 0, -186)
         lockBtn:SetScript("OnClick", function()
             SetUnlocked(not unlocked)
             RefreshLabels()
@@ -874,14 +847,14 @@ local function ToggleConfigFrame()
         -- 드래그 없이 탭 2번으로 모바일 전용 스킬 고르는 피커 열기
         local skillPickerBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         skillPickerBtn:SetSize(244, 30)
-        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -256)
+        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -222)
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
         -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%)
         local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         perfBtn:SetSize(244, 30)
-        perfBtn:SetPoint("TOP", f, "TOP", 0, -292)
+        perfBtn:SetPoint("TOP", f, "TOP", 0, -258)
         perfBtn:SetScript("OnClick", function()
             local cur = db.maxFps or 45
             if cur <= 30 then
