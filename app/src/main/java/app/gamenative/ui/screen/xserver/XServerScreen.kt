@@ -2659,12 +2659,18 @@ fun XServerScreen(
         app.gamenative.wow.touch.GenshinTouchOverlay(
             xServerProvider = { (xServerView ?: PluviaApp.xServerView)?.getxServer() },
             onShowKeyboard = {
-                val anchor: View? = (PluviaApp.touchpadView as? View) ?: (xServerView as? View)
-                if (anchor != null) {
-                    showSoftKeyboard(anchor, "genshin_chat_button")
-                } else {
+                if (imeInputReceiver != null) {
                     imeInputReceiver?.showKeyboard()
+                } else {
+                    val anchor: View? = (PluviaApp.touchpadView as? View) ?: (xServerView as? View)
+                    if (anchor != null) showSoftKeyboard(anchor, "genshin_chat_button")
                 }
+            },
+            onHideKeyboard = {
+                imeInputReceiver?.hideKeyboard()
+            },
+            registerEnterCallback = { cb ->
+                imeInputReceiver?.onEnterSent = cb
             },
         )
 

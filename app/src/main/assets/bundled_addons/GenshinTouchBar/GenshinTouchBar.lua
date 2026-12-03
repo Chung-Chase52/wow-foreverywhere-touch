@@ -130,6 +130,7 @@ local dragOverlays = {}
 local configToggleBtn
 local pcOnTriggerBtn
 local pcOffTriggerBtn
+local chatOpenTriggerBtn
 local configFrame
 local pickerFrame
 local pendingLayout = false
@@ -887,8 +888,8 @@ local function EnsurePortraitBottomDock()
             if ToggleGameMenu then ToggleGameMenu() end
             FitPanelToPortrait(_G["GameMenuFrame"])
         end },
-        { label = "퀘스트", secureMacro = "/click QuestLogMicroButton", postFn = function()
-            FitPanelToPortrait(_G["QuestLogFrame"])
+        { label = "지도", fn = function()
+            if ToggleWorldMap then ToggleWorldMap() end
             FitPanelToPortrait(_G["WorldMapFrame"])
         end },
         { label = "스킬", secureMacro = "/click PlayerSpellsMicroButton\n/click SpellbookMicroButton", postFn = function()
@@ -1198,6 +1199,9 @@ local function ApplyLayoutAndBindings()
     end
     if pcOffTriggerBtn then
         SetOverrideBindingClick(bindingOwner, true, "NUMPADMINUS", pcOffTriggerBtn:GetName(), "LeftButton")
+    end
+    if chatOpenTriggerBtn then
+        SetOverrideBindingClick(bindingOwner, true, "NUMPADDIVIDE", chatOpenTriggerBtn:GetName(), "LeftButton")
     end
 
     ApplyDefaultBarVisibility()
@@ -2179,6 +2183,15 @@ local function CreateRadialButtons()
     pcOffTriggerBtn:SetSize(1, 1)
     pcOffTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
     pcOffTriggerBtn:SetScript("OnClick", function() SetPcMode(false) end)
+
+    chatOpenTriggerBtn = CreateFrame("Button", "GenshinTouchBarChatOpenBtn", UIParent)
+    chatOpenTriggerBtn:SetSize(1, 1)
+    chatOpenTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    chatOpenTriggerBtn:SetScript("OnClick", function()
+        if ChatFrame_OpenChat then
+            ChatFrame_OpenChat("")
+        end
+    end)
 end
 
 local events = CreateFrame("Frame")

@@ -71,6 +71,7 @@ class IMEInputReceiver(
     private val typing = Executors.newSingleThreadExecutor { r -> Thread(r, "ime-typing").apply { isDaemon = true } }
     private val unicodeKeys = UnicodeKeys()
     private val composing = ComposingText()
+    var onEnterSent: (() -> Unit)? = null
 
     init {
         isFocusable = false
@@ -135,6 +136,8 @@ class IMEInputReceiver(
             override fun performEditorAction(editorAction: Int): Boolean {
                 composing.finish()
                 typeText("\n")
+                onEnterSent?.invoke()
+                postDelayed({ hideKeyboard() }, 120)
                 return true
             }
 
@@ -153,6 +156,13 @@ class IMEInputReceiver(
                     composing.finish()
                     backspace(1)
                     Timber.v("IMEInputReceiver: Sent backspace from sendKeyEvent")
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ENTER) {
+                    composing.finish()
+                    typeText("\n")
+                    onEnterSent?.invoke()
+                    postDelayed({ hideKeyboard() }, 120)
                     return true
                 }
                 return super.sendKeyEvent(event)

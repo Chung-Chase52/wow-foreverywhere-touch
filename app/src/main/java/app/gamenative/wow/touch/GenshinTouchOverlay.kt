@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -109,6 +111,8 @@ object GenshinTouchOverlayState {
 fun GenshinTouchOverlay(
     xServerProvider: () -> XServer?,
     onShowKeyboard: () -> Unit = {},
+    onHideKeyboard: () -> Unit = {},
+    registerEnterCallback: ((() -> Unit)?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -369,8 +373,36 @@ fun GenshinTouchOverlay(
             // 세로 모드: 떠다니는 원형 바 대신 WoW 하단 도크 최상단(y=120~148)에 딱 맞춰 게임 UI 버튼 스타일로 도킹
             // (점프/자동/상호는 WoW 보호 하드웨어 이벤트이므로 Android 하드웨어 키 전송으로 100% 동작 보장)
             if (isPortraitScreen) {
-                val auxSlots = remember(config) { config.buildAuxSlots() }
+                val auxSlotsByKey = remember(config) { config.buildAuxSlots().associateBy { it.keycode } }
+                // 우측부터: 채팅, 점프, 상호, 자동, TAB, ESC (좌→우: ESC, TAB, 자동, 상호, 점프, 채팅)
+                val portraitAuxOrder = listOf(
+                    com.winlator.xserver.XKeycode.KEY_ESC,
+                    com.winlator.xserver.XKeycode.KEY_TAB,
+                    com.winlator.xserver.XKeycode.KEY_NUM_LOCK,
+                    com.winlator.xserver.XKeycode.KEY_F,
+                    com.winlator.xserver.XKeycode.KEY_SPACE,
+                ).mapNotNull { auxSlotsByKey[it] }
                 val chatLabel = stringResource(R.string.genshin_touch_chat)
+                val imeVisible = WindowInsets.ime.getBottom(density) > 0
+                var wasImeVisible by remember { mutableStateOf(false) }
+                var chatClosedExplicitly by remember { mutableStateOf(false) }
+
+                DisposableEffect(Unit) {
+                    registerEnterCallback { chatClosedExplicitly = true }
+                    onDispose { registerEnterCallback(null) }
+                }
+
+                // 키보드를 내릴 때(뒤로가기/삼성 키보드 내리기 버튼) WoW 채팅 입력창도 함께 닫음 (엔터로 전송한 경우 제외)
+                LaunchedEffect(imeVisible) {
+                    if (wasImeVisible && !imeVisible) {
+                        if (!chatClosedExplicitly) {
+                            controller.tapKey(com.winlator.xserver.XKeycode.KEY_ESC)
+                        }
+                        chatClosedExplicitly = false
+                    }
+                    wasImeVisible = imeVisible
+                }
+
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -379,7 +411,7 @@ fun GenshinTouchOverlay(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    auxSlots.forEach { slot ->
+                    portraitAuxOrder.forEach { slot ->
                         var isPressed by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
@@ -421,21 +453,28 @@ fun GenshinTouchOverlay(
                             )
                         }
                     }
-                    // 채팅 버튼: WoW 엔터(채팅 입력창 포커스) + 안드로이드 소프트 키보드 자동 올림
+                    // 채팅 버튼: 닫혀 있으면 WoW 채팅 항상 열기(NUMPADDIVIDE) + 키보드 올림, 열려 있으면 ESC + 키보드 내림
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(26.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xE61E3A5F))
+                            .background(if (imeVisible) Color(0xE60284C7) else Color(0xE61E3A5F))
                             .border(
                                 width = 1.dp,
                                 color = Color(0xCC38BDF8),
                                 shape = RoundedCornerShape(4.dp),
                             )
                             .clickable {
-                                controller.tapKey(com.winlator.xserver.XKeycode.KEY_ENTER)
-                                onShowKeyboard()
+                                if (imeVisible) {
+                                    chatClosedExplicitly = true
+                                    controller.tapKey(com.winlator.xserver.XKeycode.KEY_ESC)
+                                    onHideKeyboard()
+                                } else {
+                                    chatClosedExplicitly = false
+                                    controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_DIVIDE)
+                                    onShowKeyboard()
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
