@@ -601,6 +601,21 @@ local function PositionPortraitBuffs()
     end
 end
 
+local function ResolveSpellNameAndIcon(spellId)
+    if not spellId then return nil, nil end
+    if C_Spell and C_Spell.GetSpellInfo then
+        local info = C_Spell.GetSpellInfo(spellId)
+        if info then
+            return info.name, info.iconID
+        end
+    end
+    if GetSpellInfo then
+        local name, _, icon = GetSpellInfo(spellId)
+        return name, icon
+    end
+    return nil, nil
+end
+
 UpdatePortraitBottomDock = function()
     if not portraitDockFrame then return end
     if not IsPortraitMode() then
@@ -609,7 +624,7 @@ UpdatePortraitBottomDock = function()
     end
     portraitDockFrame:Show()
 
-    -- 1) 변신 / 태세 4칸 동기화
+    -- 1) 변신 / 태세 4칸 동기화 (WoW 1.60 C_Spell.GetSpellInfo + 구버전 GetSpellInfo + StanceButton 폴백)
     local numForms = (GetNumShapeshiftForms and GetNumShapeshiftForms()) or 0
     for i = 1, 4 do
         local fb = portraitFormButtons[i]
@@ -623,10 +638,16 @@ UpdatePortraitBottomDock = function()
                     if active then fb.activeBorder:Show() else fb.activeBorder:Hide() end
                 end
                 if not InCombatLockdown() then
-                    local spellName = spellId and GetSpellInfo and GetSpellInfo(spellId)
+                    local spellName = ResolveSpellNameAndIcon(spellId)
                     if spellName then
                         fb:SetAttribute("type", "macro")
+                        fb:SetAttribute("type1", "macro")
                         fb:SetAttribute("macrotext", "/cast " .. spellName)
+                        fb:SetAttribute("macrotext1", "/cast " .. spellName)
+                    elseif _G["StanceButton" .. i] then
+                        fb:SetAttribute("type", "click")
+                        fb:SetAttribute("type1", "click")
+                        fb:SetAttribute("clickbutton", _G["StanceButton" .. i])
                     end
                     fb:Show()
                 end
@@ -798,10 +819,7 @@ local function EnsurePortraitBottomDock()
             charDb.portraitCustomSlots = charDb.portraitCustomSlots or {}
             if kind == "spell" then
                 local spellId = c or a
-                local sName, _, sIcon
-                if spellId and GetSpellInfo then
-                    sName, _, sIcon = GetSpellInfo(spellId)
-                end
+                local sName, sIcon = ResolveSpellNameAndIcon(spellId)
                 if not sName and GetSpellBookItemName and b then
                     sName = GetSpellBookItemName(a, b)
                     sIcon = GetSpellBookItemTexture and GetSpellBookItemTexture(a, b)
