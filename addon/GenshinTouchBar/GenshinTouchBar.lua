@@ -507,6 +507,28 @@ local function SuppressQuestFrame(frame, allowHide)
     end
 end
 
+-- 투명 처리한 블리자드 추적기의 퀘스트 항목(블록)은 부모의 EnableMouse(false)와 별개로 클릭을 받는다.
+-- 빈 화면 탭이 보이지 않는 항목에 닿으면 QuestLogOwnerMixin이 지도+퀘스트 로그를 연다 → 자식까지 마우스를 끈다.
+-- (블록 안 퀘스트 아이템 버튼은 보호 프레임이므로 전투 중에는 호출하지 않는다)
+local function DisableTrackerMouse(frame, depth)
+    if not frame or depth > 6 or InCombatLockdown() then return end
+    if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
+    if frame.GetChildren then
+        for _, child in ipairs({ frame:GetChildren() }) do
+            DisableTrackerMouse(child, depth + 1)
+        end
+    end
+end
+
+local trackerSuppressPending = false
+
+local function SuppressBlizzardTrackerClicks()
+    if not db or not db.moveQuestLeft or not _G["PolestarGuideFrame"] then return end
+    for _, qName in ipairs({ "ObjectiveTrackerFrame", "QuestObjectiveTracker", "QuestWatchFrame" }) do
+        DisableTrackerMouse(_G[qName], 0)
+    end
+end
+
 local function ApplyQuestAndPolestarLayout()
     if not db or not db.moveQuestLeft or InCombatLockdown() then return end
 
@@ -522,6 +544,7 @@ local function ApplyQuestAndPolestarLayout()
         for _, qName in ipairs({ "ObjectiveTrackerFrame", "QuestWatchFrame" }) do
             SuppressQuestFrame(_G[qName], false)
         end
+        SuppressBlizzardTrackerClicks()
         local ps = db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.56 or 0.72)
         if polestar.SetScale then
             pcall(polestar.SetScale, polestar, ps)
@@ -2460,6 +2483,8 @@ events:RegisterEvent("UPDATE_VEHICLE_ACTIONBAR")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("UNIT_POWER_UPDATE")
 events:RegisterEvent("UNIT_MAXPOWER")
+events:RegisterEvent("QUEST_LOG_UPDATE")
+events:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
 
 local function EnsureGamepadEnabled()
     if C_CVar and C_CVar.SetCVar then
@@ -2648,6 +2673,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
             ApplyLayoutAndBindings()
+        end
+        SuppressBlizzardTrackerClicks()
+    elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_WATCH_LIST_CHANGED" then
+        -- 추적기가 같은 이벤트로 새 블록을 만든 뒤에 처리되도록 잠시 미뤄 한 번만 실행
+        if not trackerSuppressPending and C_Timer and C_Timer.After then
+            trackerSuppressPending = true
+            C_Timer.After(0.3, function()
+                trackerSuppressPending = false
+                SuppressBlizzardTrackerClicks()
+            end)
         end
     else
         UpdateAllVisuals()

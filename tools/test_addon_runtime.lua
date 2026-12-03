@@ -186,7 +186,8 @@ local function MakeFrame(frameType, name, parent, template)
     function f:SetAllPoints() end
     function f:SetClampedToScreen() end
     function f:SetMovable() end
-    function f:EnableMouse() end
+    function f:EnableMouse(on) self._mouse = on end
+    function f:GetChildren() return (table.unpack or unpack)(self._children) end
     function f:RegisterForClicks() end
     function f:RegisterForDrag() end
     function f:SetFrameStrata(s) self._strata = s end
@@ -504,6 +505,23 @@ assert_eq(_G.MainMenuBar._alpha, 0, "Portrait mode should fade MainMenuBar via S
 assert_eq(#protectedViolations, 0, "Portrait mode must NOT call Show/Hide/SetScale on MainMenuBar")
 assert_eq(GenshinTouchBarDB.mainSize, savedLandscapeMain, "Landscape mainSize must remain untouched in portrait mode")
 
+-- 10-a) Hidden Blizzard quest tracker blocks must not catch taps (they open WorldMap via QuestLogOwnerMixin)
+_G.ObjectiveTrackerFrame = MakeFrame("Frame", "ObjectiveTrackerFrame", _G.UIParent)
+_G.QuestObjectiveTracker = MakeFrame("Frame", "QuestObjectiveTracker", _G.ObjectiveTrackerFrame)
+local trackerContents = MakeFrame("Frame", nil, _G.QuestObjectiveTracker)
+local questBlock = MakeFrame("Frame", nil, trackerContents)
+questBlock._mouse = true
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert_eq(questBlock._mouse, false, "Hidden quest tracker blocks must not receive mouse clicks")
+combatLockdown = true
+local combatBlock = MakeFrame("Frame", nil, trackerContents)
+combatBlock._mouse = true
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert_eq(combatBlock._mouse, true, "Tracker blocks (may hold secure item buttons) must not be touched in combat")
+combatLockdown = false
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+assert_eq(combatBlock._mouse, false, "Tracker blocks created in combat must lose mouse after combat ends")
+
 -- 10) Portrait WorldMap shrink must survive OpenMap, which reverts SetScale to OpenMapDB.worldmap.windowScale
 _G.OpenMapDB = { worldmap = { windowScale = 1, window = { "TOPLEFT", "TOPLEFT", 10, -20 } } }
 _G.UIParent:SetSize(553, 1200)
@@ -545,4 +563,4 @@ assert_eq(om.windowScale, 1, "Landscape mode must restore the user's OpenMap map
 assert_eq(om.window[1], "TOPLEFT", "Landscape mode must restore the user's OpenMap map position")
 assert_eq(GenshinTouchBarDB.portraitOpenMapBackup, nil, "OpenMap backup must be cleared after restore")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (21/21).")
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (22/22).")
