@@ -159,6 +159,24 @@ fun GenshinTouchOverlay(
         return false
     }
 
+    // 백그라운드 복귀 직후 Wine/XEnvironment가 완전히 재개된 시점(0ms, 500ms, 1500ms)에도
+    // 가상 게임패드 연결 상태와 InputControlsView 숨김을 재동기화한다.
+    LaunchedEffect(resumeToken, config.enabled) {
+        if (!config.enabled || resumeToken == 0) return@LaunchedEffect
+        for (waitMs in listOf(0L, 500L, 1000L)) {
+            if (waitMs > 0L) delay(waitMs)
+            controller.reassertVirtualGamepad()
+            PluviaApp.inputControlsView?.let { ic ->
+                if (ic.visibility != View.GONE) ic.visibility = View.GONE
+            }
+            PluviaApp.touchpadView?.let { tp ->
+                tp.setTouchscreenMouseDisabled(false)
+                tp.setTouchscreenMode(true)
+                tp.setMoveCursorToTouchpoint(true)
+            }
+        }
+    }
+
     // 게임 시작 시 1회만 SavedVariables에서 자동 맞춤 수행 (평소 주기적 디스크 폴링 제거로 배터리·발열 절감)
     LaunchedEffect(config.enabled, rootWidthPx, rootHeightPx) {
         if (!config.enabled || rootWidthPx <= 0f || rootHeightPx <= 0f) return@LaunchedEffect
@@ -736,7 +754,11 @@ private fun VirtualJoystickPad(
                 style = Stroke(width = if (editMode) 3f else 2f),
             )
             drawCircle(
-                color = Color.White.copy(alpha = if (active) (baseAlpha + 0.3f).coerceAtMost(0.9f) else baseAlpha),
+                color = if (active) {
+                    Color(0xFF38BDF8).copy(alpha = 0.85f)
+                } else {
+                    Color.White.copy(alpha = baseAlpha)
+                },
                 radius = outerRadius * 0.38f,
                 center = Offset(center.x + knobOffsetX, center.y + knobOffsetY),
             )

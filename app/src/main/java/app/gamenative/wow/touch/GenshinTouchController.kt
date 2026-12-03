@@ -302,9 +302,10 @@ class GenshinTouchController(
             outX = (nx / mag) * scaled
             outY = (ny / mag) * scaled
         }
-        val changed = gamepadState.updateThumbstick(false, outX, outY)
-        if (changed || (!analogActive && (outX != 0f || outY != 0f))) {
-            analogActive = outX != 0f || outY != 0f
+        gamepadState.updateThumbstick(false, outX, outY)
+        val moving = outX != 0f || outY != 0f
+        if (moving || analogActive) {
+            analogActive = moving
             xServer.winHandler?.sendVirtualGamepadState(gamepadState)
         }
     }

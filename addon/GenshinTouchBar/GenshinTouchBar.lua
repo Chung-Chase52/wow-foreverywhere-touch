@@ -756,7 +756,6 @@ local function OpenSkillPicker()
         saveCloseBtn:SetScript("PreClick", function()
             ApplyGameplayAndGraphicsCVars()
             UpdateNormalizedSync()
-            pf:Hide()
         end)
 
         local closeBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
@@ -903,16 +902,16 @@ local function BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
             spell = "흉포한 이빨",
             condition = "always",
             unit = "target",
-            comboPoints = { operator = "ge", value = maxCombo },
+            comboPoints = { operator = "ge", value = 1 },
+            healthConditions = {
+                { unit = "target", operator = "lt", percent = execPct },
+            },
         },
         {
             spell = "흉포한 이빨",
             condition = "always",
             unit = "target",
-            comboPoints = { operator = "ge", value = 1 },
-            healthConditions = {
-                { unit = "target", operator = "lt", percent = execPct },
-            },
+            comboPoints = { operator = "ge", value = maxCombo },
         },
         {
             spell = "할퀴기",
@@ -1124,7 +1123,6 @@ local function OpenOneButtonConfig()
             RebuildButtonSecureAction(buttons[1])
             UpdateButtonVisual(buttons[1])
             UpdateNormalizedSync()
-            of:Hide()
         end)
 
         local closeBtn = CreateFrame("Button", "GenshinTouchBarOneBtnCloseBtn", of, "UIPanelButtonTemplate")
@@ -1292,7 +1290,6 @@ local function ToggleConfigFrame()
             SetUnlocked(false)
             ApplyGameplayAndGraphicsCVars()
             UpdateNormalizedSync()
-            f:Hide()
         end)
 
         local closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")

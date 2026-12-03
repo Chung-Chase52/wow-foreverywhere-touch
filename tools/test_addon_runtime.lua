@@ -427,10 +427,12 @@ assert_true(oneBtnApply ~= nil, "One-button apply button must exist")
 assert_true(oneBtnApply._template:find("SecureActionButtonTemplate") ~= nil, "One-button apply must be SecureActionButtonTemplate")
 assert_eq(oneBtnApply:GetAttribute("macrotext"), "/reload", "One-button apply macrotext must be /reload")
 oneBtnApply:Click()
+assert_true(_G.GenshinTouchBarOneBtnFrame:IsShown(), "PreClick on reload button must NOT hide parent frame (would cancel secure /reload)")
 assert_true(StandAndHitDB and StandAndHitDB.rules and #StandAndHitDB.rules == 4, "StandAndHitDB.rules must have 4 feral rules")
 assert_true(StandAndHitDB.preparedRules and #StandAndHitDB.preparedRules == 4, "StandAndHitDB.preparedRules must have 4 feral rules for autoPrepare")
 assert_eq(StandAndHitDB.autoPrepare, true, "StandAndHitDB.autoPrepare must be true")
 assert_eq(StandAndHitDB.rules[1].skipIfImmune, true, "Rule 1 Rake must have skipIfImmune=true")
+assert_true(StandAndHitDB.rules[2].healthConditions ~= nil, "Rule 2 should be execute health threshold priority")
 
 -- Verify Btn1 macro uses AnyUp LeftButton 0 click + /cancelqueuedspell + /startattack
 local macroText = _G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""
