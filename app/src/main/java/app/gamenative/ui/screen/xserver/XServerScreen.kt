@@ -2658,6 +2658,14 @@ fun XServerScreen(
         // Genshin-style radial touch overlay (left joystick + right transparent skill arc)
         app.gamenative.wow.touch.GenshinTouchOverlay(
             xServerProvider = { (xServerView ?: PluviaApp.xServerView)?.getxServer() },
+            onShowKeyboard = {
+                val anchor: View? = (PluviaApp.touchpadView as? View) ?: (xServerView as? View)
+                if (anchor != null) {
+                    showSoftKeyboard(anchor, "genshin_chat_button")
+                } else {
+                    imeInputReceiver?.showKeyboard()
+                }
+            },
         )
 
         // Debug gesture name overlay (gesture overhaul)

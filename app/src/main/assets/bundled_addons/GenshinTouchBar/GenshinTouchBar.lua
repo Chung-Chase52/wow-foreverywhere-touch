@@ -197,6 +197,9 @@ local function ApplyDefaults()
     if type(GenshinTouchBarCharDB.customSlots) ~= "table" then
         GenshinTouchBarCharDB.customSlots = {}
     end
+    if type(GenshinTouchBarCharDB.portraitCustomSlots) ~= "table" then
+        GenshinTouchBarCharDB.portraitCustomSlots = {}
+    end
     charDb = GenshinTouchBarCharDB
 end
 
@@ -632,44 +635,98 @@ UpdatePortraitBottomDock = function()
         end
     end
 
-    -- 2) 2줄 24칸 세로 전용 스킬바 동기화 (1줄: 메인 액션바 1~12, 2줄: 하단 좌측바 61~72)
+    -- 2) 2줄 24칸 세로 전용 스킬바 동기화 (하이브리드: 커스텀 지정 칸은 세로 전용, 미지정 칸은 PC 액션바 연동)
     local page = CurrentPage()
+    local pCustom = charDb and charDb.portraitCustomSlots
     for idx = 1, 24 do
         local ab = portraitActionButtons[idx]
         if ab then
-            local slotId = (idx <= 12) and ((page - 1) * 12 + idx) or (60 + (idx - 12))
-            if not InCombatLockdown() then
-                ab:SetAttribute("type", "action")
-                ab:SetAttribute("action", slotId)
-            end
-            local tex = GetActionTexture and GetActionTexture(slotId)
-            if tex then
-                ab.icon:SetTexture(tex)
-                ab.icon:Show()
-                local usable, notEnoughMana = true, false
-                if IsUsableAction then
-                    usable, notEnoughMana = IsUsableAction(slotId)
+            local custom = pCustom and pCustom[idx]
+            if custom and custom.kind then
+                if not InCombatLockdown() then
+                    if custom.kind == "spell" then
+                        ab:SetAttribute("type", "spell")
+                        ab:SetAttribute("spell", custom.name)
+                    elseif custom.kind == "item" then
+                        ab:SetAttribute("type", "item")
+                        ab:SetAttribute("item", custom.name)
+                    elseif custom.kind == "macro" then
+                        ab:SetAttribute("type", "macro")
+                        ab:SetAttribute("macro", custom.name)
+                    end
                 end
-                if notEnoughMana then
-                    ab.icon:SetVertexColor(0.45, 0.55, 1.0)
-                elseif usable then
+                local tex = custom.icon
+                if not tex and custom.kind == "spell" and GetSpellTexture then
+                    tex = GetSpellTexture(custom.name)
+                elseif not tex and custom.kind == "item" and GetItemIcon then
+                    tex = GetItemIcon(custom.id or custom.name)
+                elseif not tex and custom.kind == "macro" and GetMacroInfo then
+                    local _, mTex = GetMacroInfo(custom.name)
+                    tex = mTex
+                end
+                if tex then
+                    ab.icon:SetTexture(tex)
                     ab.icon:SetVertexColor(1, 1, 1)
+                    ab.icon:Show()
                 else
-                    ab.icon:SetVertexColor(0.42, 0.42, 0.42)
+                    ab.icon:Hide()
+                end
+                if ab.count then
+                    if custom.kind == "item" and GetItemCount then
+                        local cnt = GetItemCount(custom.id or custom.name) or 0
+                        ab.count:SetText(cnt > 1 and tostring(cnt) or "")
+                    else
+                        ab.count:SetText("")
+                    end
+                end
+                if ab.cooldown then
+                    local start, duration, enable = 0, 0, 0
+                    if custom.kind == "spell" and GetSpellCooldown then
+                        start, duration, enable = GetSpellCooldown(custom.name)
+                    elseif custom.kind == "item" and custom.id and GetItemCooldown then
+                        start, duration, enable = GetItemCooldown(custom.id)
+                    end
+                    if start and duration and duration > 0 and enable ~= 0 then
+                        ab.cooldown:SetCooldown(start, duration)
+                    elseif ab.cooldown.Clear then
+                        ab.cooldown:Clear()
+                    end
                 end
             else
-                ab.icon:Hide()
-            end
-            if ab.count and GetActionCount then
-                local cnt = GetActionCount(slotId) or 0
-                ab.count:SetText(cnt > 1 and tostring(cnt) or "")
-            end
-            if ab.cooldown and GetActionCooldown then
-                local start, duration, enable = GetActionCooldown(slotId)
-                if start and duration and duration > 0 and enable == 1 then
-                    ab.cooldown:SetCooldown(start, duration)
-                elseif ab.cooldown.Clear then
-                    ab.cooldown:Clear()
+                local slotId = (idx <= 12) and ((page - 1) * 12 + idx) or (60 + (idx - 12))
+                if not InCombatLockdown() then
+                    ab:SetAttribute("type", "action")
+                    ab:SetAttribute("action", slotId)
+                end
+                local tex = GetActionTexture and GetActionTexture(slotId)
+                if tex then
+                    ab.icon:SetTexture(tex)
+                    ab.icon:Show()
+                    local usable, notEnoughMana = true, false
+                    if IsUsableAction then
+                        usable, notEnoughMana = IsUsableAction(slotId)
+                    end
+                    if notEnoughMana then
+                        ab.icon:SetVertexColor(0.45, 0.55, 1.0)
+                    elseif usable then
+                        ab.icon:SetVertexColor(1, 1, 1)
+                    else
+                        ab.icon:SetVertexColor(0.42, 0.42, 0.42)
+                    end
+                else
+                    ab.icon:Hide()
+                end
+                if ab.count and GetActionCount then
+                    local cnt = GetActionCount(slotId) or 0
+                    ab.count:SetText(cnt > 1 and tostring(cnt) or "")
+                end
+                if ab.cooldown and GetActionCooldown then
+                    local start, duration, enable = GetActionCooldown(slotId)
+                    if start and duration and duration > 0 and enable == 1 then
+                        ab.cooldown:SetCooldown(start, duration)
+                    elseif ab.cooldown.Clear then
+                        ab.cooldown:Clear()
+                    end
                 end
             end
         end
@@ -730,6 +787,68 @@ local function EnsurePortraitBottomDock()
         local cnt = ab:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
         cnt:SetPoint("BOTTOMRIGHT", ab, "BOTTOMRIGHT", -2, 2)
         ab.count = cnt
+
+        -- 하이브리드 드래그 앤 드롭: 마법책/가방/매크로에서 끌어다 놓으면 이 칸만 세로 전용으로 저장 (PC 액션바 무영향)
+        local slotIdx = idx
+        local function AcceptCursorDrop()
+            if InCombatLockdown() or not GetCursorInfo or not charDb then return false end
+            local kind, a, b, c = GetCursorInfo()
+            if not kind then return false end
+            charDb.portraitCustomSlots = charDb.portraitCustomSlots or {}
+            if kind == "spell" then
+                local spellId = c or a
+                local sName, _, sIcon
+                if spellId and GetSpellInfo then
+                    sName, _, sIcon = GetSpellInfo(spellId)
+                end
+                if not sName and GetSpellBookItemName and b then
+                    sName = GetSpellBookItemName(a, b)
+                    sIcon = GetSpellBookItemTexture and GetSpellBookItemTexture(a, b)
+                end
+                if sName then
+                    charDb.portraitCustomSlots[slotIdx] = { kind = "spell", name = sName, id = spellId, icon = sIcon }
+                    if ClearCursor then ClearCursor() end
+                    UpdatePortraitBottomDock()
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 세로 %d번 칸에 [%s] 저장됨 (PC 바 유지)", slotIdx, sName))
+                    return true
+                end
+            elseif kind == "item" then
+                local itemId = a
+                local iName, _, _, _, _, _, _, _, _, iIcon
+                if itemId and GetItemInfo then
+                    iName, _, _, _, _, _, _, _, _, iIcon = GetItemInfo(itemId)
+                end
+                if not iName and b then iName = b end
+                if iName then
+                    charDb.portraitCustomSlots[slotIdx] = { kind = "item", name = iName, id = itemId, icon = iIcon or (GetItemIcon and GetItemIcon(itemId)) }
+                    if ClearCursor then ClearCursor() end
+                    UpdatePortraitBottomDock()
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 세로 %d번 칸에 [%s] 저장됨 (PC 바 유지)", slotIdx, iName))
+                    return true
+                end
+            elseif kind == "macro" then
+                local mName, mIcon = GetMacroInfo and GetMacroInfo(a)
+                if mName then
+                    charDb.portraitCustomSlots[slotIdx] = { kind = "macro", name = mName, icon = mIcon }
+                    if ClearCursor then ClearCursor() end
+                    UpdatePortraitBottomDock()
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 세로 %d번 칸에 매크로 [%s] 저장됨", slotIdx, mName))
+                    return true
+                end
+            end
+            return false
+        end
+        ab:SetScript("OnReceiveDrag", AcceptCursorDrop)
+        ab:SetScript("PreClick", function(_, mouseBtn)
+            if AcceptCursorDrop() then return end
+            if mouseBtn == "RightButton" and IsShiftKeyDown and IsShiftKeyDown() and not InCombatLockdown() and charDb and charDb.portraitCustomSlots then
+                if charDb.portraitCustomSlots[slotIdx] then
+                    charDb.portraitCustomSlots[slotIdx] = nil
+                    UpdatePortraitBottomDock()
+                    print(string.format("|cff38bdf8[GenshinTouchBar]|r 세로 %d번 칸 초기화 (PC 액션바 기본 연동 복원)", slotIdx))
+                end
+            end
+        end)
 
         portraitActionButtons[idx] = ab
     end

@@ -108,6 +108,7 @@ object GenshinTouchOverlayState {
 @Composable
 fun GenshinTouchOverlay(
     xServerProvider: () -> XServer?,
+    onShowKeyboard: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -369,12 +370,13 @@ fun GenshinTouchOverlay(
             // (점프/자동/상호는 WoW 보호 하드웨어 이벤트이므로 Android 하드웨어 키 전송으로 100% 동작 보장)
             if (isPortraitScreen) {
                 val auxSlots = remember(config) { config.buildAuxSlots() }
+                val chatLabel = stringResource(R.string.genshin_touch_chat)
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 92.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        .padding(start = 8.dp, end = 8.dp, bottom = 92.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     auxSlots.forEach { slot ->
@@ -411,13 +413,39 @@ fun GenshinTouchOverlay(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = slot.label,
+                                text = slot.labelRes?.let { stringResource(it) } ?: slot.label,
                                 color = Color(0xFFFCE7A2),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )
                         }
+                    }
+                    // 채팅 버튼: WoW 엔터(채팅 입력창 포커스) + 안드로이드 소프트 키보드 자동 올림
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xE61E3A5F))
+                            .border(
+                                width = 1.dp,
+                                color = Color(0xCC38BDF8),
+                                shape = RoundedCornerShape(4.dp),
+                            )
+                            .clickable {
+                                controller.tapKey(com.winlator.xserver.XKeycode.KEY_ENTER)
+                                onShowKeyboard()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = chatLabel,
+                            color = Color(0xFFE0F2FE),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
                     }
                 }
             } else {
