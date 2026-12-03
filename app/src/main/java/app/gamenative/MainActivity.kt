@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import app.gamenative.BuildConfig
 import app.gamenative.PrefManager
 import app.gamenative.events.AndroidEvent
@@ -217,6 +218,26 @@ class MainActivity : ComponentActivity() {
 
     private var mouseBackHeld = false
     private var mouseForwardHeld = false
+    private var f7RepeatJob: kotlinx.coroutines.Job? = null
+
+    private fun startF7AutoRepeat() {
+        if (f7RepeatJob?.isActive == true) return
+        f7RepeatJob = lifecycleScope.launch {
+            while (true) {
+                val xs = PluviaApp.xServerView?.getxServer() ?: break
+                xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                kotlinx.coroutines.delay(45L)
+                xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                kotlinx.coroutines.delay(135L)
+            }
+        }
+    }
+
+    private fun stopF7AutoRepeat() {
+        f7RepeatJob?.cancel()
+        f7RepeatJob = null
+        PluviaApp.xServerView?.getxServer()?.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+    }
 
     private fun handleExternalMouseSideButtons(ev: MotionEvent?): Boolean {
         if (ev == null || !PluviaApp.keepAlive) return false
@@ -230,7 +251,7 @@ class MainActivity : ComponentActivity() {
         if (action == MotionEvent.ACTION_BUTTON_PRESS) {
             if (actionBtn == MotionEvent.BUTTON_BACK) {
                 mouseBackHeld = true
-                xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                startF7AutoRepeat()
                 return true
             } else if (actionBtn == MotionEvent.BUTTON_FORWARD) {
                 mouseForwardHeld = true
@@ -240,7 +261,7 @@ class MainActivity : ComponentActivity() {
         } else if (action == MotionEvent.ACTION_BUTTON_RELEASE) {
             if (actionBtn == MotionEvent.BUTTON_BACK) {
                 mouseBackHeld = false
-                xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                stopF7AutoRepeat()
                 return true
             } else if (actionBtn == MotionEvent.BUTTON_FORWARD) {
                 mouseForwardHeld = false
@@ -253,8 +274,7 @@ class MainActivity : ComponentActivity() {
             var consumed = false
             if (backNow != mouseBackHeld) {
                 mouseBackHeld = backNow
-                if (backNow) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
-                else xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                if (backNow) startF7AutoRepeat() else stopF7AutoRepeat()
                 consumed = true
             }
             if (fwdNow != mouseForwardHeld) {
@@ -277,12 +297,21 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (PluviaApp.keepAlive && event.keyCode == KeyEvent.KEYCODE_F7) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) startF7AutoRepeat()
+                return true
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                stopF7AutoRepeat()
+                return true
+            }
+        }
         if (PluviaApp.keepAlive && event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
             val xs = PluviaApp.xServerView?.getxServer()
             if (xs != null) {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                    if (event.action == KeyEvent.ACTION_DOWN) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
-                    else if (event.action == KeyEvent.ACTION_UP) xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                    if (event.action == KeyEvent.ACTION_DOWN) startF7AutoRepeat()
+                    else if (event.action == KeyEvent.ACTION_UP) stopF7AutoRepeat()
                     return true
                 } else if (event.keyCode == KeyEvent.KEYCODE_FORWARD) {
                     if (event.action == KeyEvent.ACTION_DOWN) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
@@ -371,7 +400,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && !desiredSystemUiVisible) {
+        if (!hasFocus) {
+            stopF7AutoRepeat()
+        } else if (!desiredSystemUiVisible) {
             applyImmersiveMode()
         }
     }
