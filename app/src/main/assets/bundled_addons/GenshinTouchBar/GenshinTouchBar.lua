@@ -715,7 +715,7 @@ UpdatePortraitBottomDock = function()
                     end
                 end
             else
-                local slotId = (idx <= 12) and ((page - 1) * 12 + idx) or (60 + (idx - 12))
+                local slotId = (idx <= 12) and ResolveActionSlot(idx) or (60 + (idx - 12))
                 if not InCombatLockdown() then
                     ab:SetAttribute("type", "action")
                     ab:SetAttribute("action", slotId)
@@ -1007,6 +1007,8 @@ local function ApplyPortraitHudLayout()
             chatW = math.floor(polestar:GetWidth() * psScale + 0.5)
         end
         if chat1.SetSize then pcall(chat1.SetSize, chat1, chatW, 110) end
+        -- 세로 모드에서 투명한 채팅창 영역이 마우스 우클릭 카메라 회전을 가로채지 않도록 마우스 통과 처리
+        if chat1.EnableMouse then pcall(chat1.EnableMouse, chat1, false) end
         pcall(chat1.ClearAllPoints, chat1)
         if polestar and polestar.IsShown and polestar:IsShown() then
             pcall(chat1.SetPoint, chat1, "TOPLEFT", polestar, "BOTTOMLEFT", 0, -24)
