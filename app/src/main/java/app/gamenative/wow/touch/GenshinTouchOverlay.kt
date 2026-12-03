@@ -1,5 +1,8 @@
 package app.gamenative.wow.touch
 
+import android.content.Context
+import android.hardware.input.InputManager
+import android.view.InputDevice
 import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -74,6 +77,17 @@ private enum class TwoFingerMode {
     PAN,
 }
 
+private fun hasExternalMouse(context: Context): Boolean {
+    val im = context.getSystemService(Context.INPUT_SERVICE) as? InputManager ?: return false
+    for (id in im.inputDeviceIds) {
+        val dev = im.getInputDevice(id) ?: continue
+        if (dev.isVirtual) continue
+        val isMouse = (dev.sources and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+        if (isMouse) return true
+    }
+    return false
+}
+
 object GenshinTouchOverlayState {
     @Volatile
     var isActive: Boolean = false
@@ -98,6 +112,9 @@ fun GenshinTouchOverlay(
     var menuExpanded by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
     var dragMode by remember { mutableStateOf(false) }
+    var externalMouseConnected by remember { mutableStateOf(hasExternalMouse(context)) }
+    var pcModeOverride by remember { mutableStateOf<Boolean?>(null) }
+    val isPcMode = pcModeOverride ?: externalMouseConnected
     var rootWidthPx by remember { mutableFloatStateOf(0f) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var lastSyncedTimestamp by remember { mutableStateOf(0L) }
@@ -106,6 +123,40 @@ fun GenshinTouchOverlay(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val controller = remember { GenshinTouchController(xServerProvider) }
+
+    // 외부 마우스(scrcpy --mouse=uhid, USB, 블루투스) 연결/해제를 실시간 감지해 PC 모드를 자동 전환한다.
+    DisposableEffect(context) {
+        val inputManager = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
+        val listener = object : InputManager.InputDeviceListener {
+            private fun refresh() {
+                val connected = hasExternalMouse(context)
+                if (connected != externalMouseConnected) {
+                    externalMouseConnected = connected
+                    pcModeOverride = null
+                }
+            }
+            override fun onInputDeviceAdded(deviceId: Int) = refresh()
+            override fun onInputDeviceRemoved(deviceId: Int) = refresh()
+            override fun onInputDeviceChanged(deviceId: Int) = refresh()
+        }
+        inputManager?.registerInputDeviceListener(listener, null)
+        onDispose {
+            inputManager?.unregisterInputDeviceListener(listener)
+        }
+    }
+
+    // PC 모드 전환 시 WoW 애드온에 부채꼴 숨김/복구 + pcUiScale/mobileUiScale 자동 전환 신호를 보낸다.
+    LaunchedEffect(isPcMode, config.enabled) {
+        if (!config.enabled) return@LaunchedEffect
+        if (isPcMode) {
+            controller.releaseAll()
+            editMode = false
+            dragMode = false
+            controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
+        } else {
+            controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_SUBTRACT)
+        }
+    }
 
     // 백그라운드 전환/복귀 시 눌린 입력을 정리하고 조이스틱·터치 오버레이 상태를 재초기화한다.
     DisposableEffect(lifecycleOwner, config.enabled) {
@@ -230,7 +281,7 @@ fun GenshinTouchOverlay(
                 rootHeightPx = size.height.toFloat()
             },
     ) {
-        if (config.enabled) {
+        if (config.enabled && !isPcMode) {
             // 0. 빈 영역 카메라 회전(우클릭 상대 드래그) + 짧은 탭(좌클릭) + 핀치 줌 / 좌클릭 드래그 레이어
             if (!editMode) {
                 CameraTouchLayer(
@@ -323,17 +374,12 @@ fun GenshinTouchOverlay(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OverlayChip(
-                    text = if (config.enabled) {
-                        stringResource(R.string.genshin_touch_chip_on)
-                    } else {
-                        stringResource(R.string.genshin_touch_chip_off)
-                    },
-                    active = config.enabled,
-                    onClick = { menuExpanded = !menuExpanded },
-                )
-
-                if (config.enabled) {
+                if (isPcMode) {
+                    OverlayChip(
+                        text = stringResource(R.string.genshin_touch_pc_mode),
+                        active = true,
+                        onClick = { pcModeOverride = false },
+                    )
                     OverlayChip(
                         text = stringResource(R.string.genshin_touch_addon_settings),
                         active = false,
@@ -342,20 +388,48 @@ fun GenshinTouchOverlay(
                             pendingReloadSyncToken++
                         },
                     )
+                } else {
                     OverlayChip(
-                        text = if (dragMode) {
-                            stringResource(R.string.genshin_touch_drag_mode_on)
+                        text = if (config.enabled) {
+                            stringResource(R.string.genshin_touch_chip_on)
                         } else {
-                            stringResource(R.string.genshin_touch_drag_mode)
+                            stringResource(R.string.genshin_touch_chip_off)
                         },
-                        active = dragMode,
-                        onClick = {
-                            dragMode = !dragMode
-                            if (!dragMode) {
-                                pendingReloadSyncToken++
-                            }
-                        },
+                        active = config.enabled,
+                        onClick = { menuExpanded = !menuExpanded },
                     )
+
+                    if (config.enabled) {
+                        OverlayChip(
+                            text = stringResource(R.string.genshin_touch_addon_settings),
+                            active = false,
+                            onClick = {
+                                controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
+                                pendingReloadSyncToken++
+                            },
+                        )
+                        OverlayChip(
+                            text = if (dragMode) {
+                                stringResource(R.string.genshin_touch_drag_mode_on)
+                            } else {
+                                stringResource(R.string.genshin_touch_drag_mode)
+                            },
+                            active = dragMode,
+                            onClick = {
+                                dragMode = !dragMode
+                                if (!dragMode) {
+                                    pendingReloadSyncToken++
+                                }
+                            },
+                        )
+                        if (externalMouseConnected) {
+                            OverlayChip(
+                                text = stringResource(R.string.genshin_touch_pc_mode),
+                                active = false,
+                                onClick = { pcModeOverride = true },
+                            )
+                        }
+                    }
                 }
 
                 if (menuExpanded) {

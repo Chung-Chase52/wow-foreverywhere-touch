@@ -720,4 +720,5 @@
     <string name="genshin_touch_addon_settings">스킬 설정 ⚙</string>
     <string name="genshin_touch_drag_mode">드래그</string>
     <string name="genshin_touch_drag_mode_on">드래그 중</string>
+    <string name="genshin_touch_pc_mode">PC 모드</string>
 </resources>

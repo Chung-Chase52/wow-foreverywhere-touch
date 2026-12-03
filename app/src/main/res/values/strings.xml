@@ -1165,4 +1165,5 @@
     <string name="genshin_touch_addon_settings">Skills ⚙</string>
     <string name="genshin_touch_drag_mode">Drag</string>
     <string name="genshin_touch_drag_mode_on">Dragging</string>
+    <string name="genshin_touch_pc_mode">PC Mode</string>
 </resources>

@@ -10,6 +10,8 @@ local DEFAULTS = {
     scale = 1.0,
     centerBarScale = 0.78,
     polestarScale = 0.72,
+    mobileUiScale = 0.75,
+    pcUiScale = 0.95,
     extraSlots = 0,
     maxFps = 45,
     renderScale = 0.85,
@@ -68,10 +70,13 @@ local charDb
 local buttons = {}
 local dragOverlays = {}
 local configToggleBtn
+local pcOnTriggerBtn
+local pcOffTriggerBtn
 local configFrame
 local pickerFrame
 local pendingLayout = false
 local unlocked = false
+local pcMode = false
 
 local bindingOwner = CreateFrame("Frame", "GenshinTouchBarOwner", UIParent)
 
@@ -529,6 +534,34 @@ local function ApplyGameplayAndGraphicsCVars()
     SetCVarIfChanged("SSAOMode", "0")
 end
 
+local function ApplyModeUiScale()
+    if not db then return end
+    local targetScale = pcMode and (db.pcUiScale or 0.95) or (db.mobileUiScale or 0.75)
+    SetCVarIfChanged("useUiScale", "1")
+    SetCVarIfChanged("uiScale", string.format("%.2f", targetScale))
+end
+
+local function SetPcMode(enabled)
+    pcMode = enabled == true
+    for i = 1, MAX_SLOTS do
+        local btn = buttons[i]
+        if btn then
+            if pcMode then
+                btn:SetAlpha(0)
+                btn:EnableMouse(false)
+                if dragOverlays[i] then dragOverlays[i]:Hide() end
+            else
+                btn:SetAlpha(1)
+                btn:EnableMouse(true)
+            end
+        end
+    end
+    ApplyModeUiScale()
+    if configFrame and configFrame:IsShown() and configFrame.RefreshLabels then
+        configFrame:RefreshLabels()
+    end
+end
+
 local function ApplyLayoutAndBindings()
     if InCombatLockdown() then
         pendingLayout = true
@@ -563,8 +596,15 @@ local function ApplyLayoutAndBindings()
     end
 
     SetOverrideBinding(bindingOwner, false, "F", "INTERACTTARGET")
+    SetOverrideBinding(bindingOwner, false, "F6", "TOGGLEAUTORUN")
     if configToggleBtn then
         SetOverrideBindingClick(bindingOwner, true, "INSERT", configToggleBtn:GetName(), "LeftButton")
+    end
+    if pcOnTriggerBtn then
+        SetOverrideBindingClick(bindingOwner, true, "NUMPADPLUS", pcOnTriggerBtn:GetName(), "LeftButton")
+    end
+    if pcOffTriggerBtn then
+        SetOverrideBindingClick(bindingOwner, true, "NUMPADMINUS", pcOffTriggerBtn:GetName(), "LeftButton")
     end
 
     ApplyDefaultBarVisibility()
@@ -1150,7 +1190,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 422)
+        f:SetSize(280, 456)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -1183,6 +1223,8 @@ local function ToggleConfigFrame()
             valueTexts.scale:SetText(string.format("전체 스케일: %.2f", db.scale))
             valueTexts.polestarScale:SetText(string.format("폴스타 크기: %.2f", db.polestarScale or 0.72))
             valueTexts.extraSlots:SetText(string.format("추가 칸 수: +%d (총 %d칸)", db.extraSlots or 0, ActiveSlotCount()))
+            local curUiScale = pcMode and (db.pcUiScale or 0.95) or (db.mobileUiScale or 0.75)
+            valueTexts.uiScale:SetText(string.format("%s UI 크기: %.2f", pcMode and "PC" or "모바일", curUiScale))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
             end
@@ -1223,10 +1265,37 @@ local function ToggleConfigFrame()
         AddAdjustRow(-150, "polestarScale",  0.04, 0.45, 1.2)
         AddAdjustRow(-184, "extraSlots",     1,    0,    6)
 
+        -- 현재 모드(PC / 모바일) 전용 UI 전체 크기 (하단 스킬바 포함, Taint 0% 공식 uiScale CVar)
+        local uiScaleLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        uiScaleLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -218)
+        valueTexts.uiScale = uiScaleLbl
+
+        local uiScaleMinus = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        uiScaleMinus:SetSize(44, 26)
+        uiScaleMinus:SetPoint("TOPRIGHT", f, "TOPRIGHT", -66, -213)
+        uiScaleMinus:SetText("-")
+        uiScaleMinus:SetScript("OnClick", function()
+            local key = pcMode and "pcUiScale" or "mobileUiScale"
+            db[key] = math.max(0.60, math.floor(((db[key] or 0.85) - 0.05) * 100 + 0.5) / 100)
+            ApplyModeUiScale()
+            RefreshLabels()
+        end)
+
+        local uiScalePlus = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        uiScalePlus:SetSize(44, 26)
+        uiScalePlus:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -213)
+        uiScalePlus:SetText("+")
+        uiScalePlus:SetScript("OnClick", function()
+            local key = pcMode and "pcUiScale" or "mobileUiScale"
+            db[key] = math.min(1.15, math.floor(((db[key] or 0.85) + 0.05) * 100 + 0.5) / 100)
+            ApplyModeUiScale()
+            RefreshLabels()
+        end)
+
         -- 위치 수정 모드 / 고정 모드 토글
         local lockBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         lockBtn:SetSize(244, 30)
-        lockBtn:SetPoint("TOP", f, "TOP", 0, -220)
+        lockBtn:SetPoint("TOP", f, "TOP", 0, -254)
         lockBtn:SetScript("OnClick", function()
             SetUnlocked(not unlocked)
             RefreshLabels()
@@ -1236,21 +1305,21 @@ local function ToggleConfigFrame()
         -- 드래그 없이 탭 2번으로 모바일 전용 스킬 고르는 피커 열기
         local skillPickerBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         skillPickerBtn:SetSize(244, 30)
-        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -256)
+        skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -290)
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
         -- 모바일 전용 직관적 원버튼 컨트롤 팝업 열기 (거대한 PC /snh 창 대신)
         local snhBtn = CreateFrame("Button", "GenshinTouchBarOpenSnhBtn", f, "UIPanelButtonTemplate")
         snhBtn:SetSize(244, 30)
-        snhBtn:SetPoint("TOP", f, "TOP", 0, -292)
+        snhBtn:SetPoint("TOP", f, "TOP", 0, -326)
         snhBtn:SetText("원버튼 설정 (야드 컨트롤)")
         snhBtn:SetScript("OnClick", OpenOneButtonConfig)
 
         -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%, '적용·저장' 클릭 시 반영)
         local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         perfBtn:SetSize(244, 30)
-        perfBtn:SetPoint("TOP", f, "TOP", 0, -328)
+        perfBtn:SetPoint("TOP", f, "TOP", 0, -362)
         perfBtn:SetScript("OnClick", function()
             local cur = db.maxFps or 45
             if cur <= 30 then
@@ -1489,6 +1558,17 @@ local function CreateRadialButtons()
     configToggleBtn:SetSize(1, 1)
     configToggleBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
     configToggleBtn:SetScript("OnClick", ToggleConfigFrame)
+
+    -- Android 마우스 연결 감지(PC 모드 자동 전환)용 숨겨진 트리거 버튼 (NUMPADPLUS=ON, NUMPADMINUS=OFF)
+    pcOnTriggerBtn = CreateFrame("Button", "GenshinTouchBarPcOnBtn", UIParent)
+    pcOnTriggerBtn:SetSize(1, 1)
+    pcOnTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    pcOnTriggerBtn:SetScript("OnClick", function() SetPcMode(true) end)
+
+    pcOffTriggerBtn = CreateFrame("Button", "GenshinTouchBarPcOffBtn", UIParent)
+    pcOffTriggerBtn:SetSize(1, 1)
+    pcOffTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    pcOffTriggerBtn:SetScript("OnClick", function() SetPcMode(false) end)
 end
 
 local events = CreateFrame("Frame")

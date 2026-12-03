@@ -355,7 +355,7 @@ for _, child in ipairs(_G.GenshinTouchBarConfigFrame._children) do
         table.insert(plusButtons, child)
     end
 end
-assert_eq(#plusButtons, 5, "Config frame should have 5 '+' rows (main, sub, scale, polestar, extraSlots)")
+assert_eq(#plusButtons, 6, "Config frame should have 6 '+' rows (main, sub, scale, polestar, extraSlots, uiScale)")
 
 local oldMainSize = GenshinTouchBarDB.mainSize
 plusButtons[1]:Click() -- mainSize +
@@ -477,4 +477,13 @@ assert_eq(mockTip._pt, "TOPLEFT", "Tooltip should anchor TOPLEFT")
 assert_eq(mockTip._relTo, _G.PolestarGuideFrame, "Tooltip should anchor to PolestarGuideFrame")
 assert_eq(mockTip._relPt, "TOPRIGHT", "Tooltip should sit to the right of PolestarGuideFrame")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (15/15).")
+-- 8) PC Mode toggle hides radial buttons via alpha=0 (keeping F7 active) & switches pcUiScale/mobileUiScale
+assert_true(_G.GenshinTouchBarPcOnBtn and _G.GenshinTouchBarPcOffBtn, "PC mode trigger buttons must exist")
+_G.GenshinTouchBarPcOnBtn:Click()
+assert_eq(_G.GenshinTouchBarBtn1._alpha, 0, "PC mode ON should hide radial buttons visually with alpha=0")
+assert_eq(cvarStore["uiScale"], "0.95", "PC mode ON should apply pcUiScale")
+_G.GenshinTouchBarPcOffBtn:Click()
+assert_eq(_G.GenshinTouchBarBtn1._alpha, 1, "PC mode OFF should restore radial buttons alpha=1")
+assert_eq(cvarStore["uiScale"], "0.75", "PC mode OFF should restore mobileUiScale")
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (17/17).")
