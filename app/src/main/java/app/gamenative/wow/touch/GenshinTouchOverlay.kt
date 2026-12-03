@@ -1,6 +1,9 @@
 package app.gamenative.wow.touch
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.hardware.input.InputManager
 import android.view.InputDevice
 import android.view.View
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -107,6 +111,7 @@ fun GenshinTouchOverlay(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     // 게임 실행 시 항상 터치 UI가 기본으로 켜진 상태로 시작한다.
     var config by remember { mutableStateOf(GenshinTouchConfigStore.load(context).copy(enabled = true)) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -489,6 +494,23 @@ fun GenshinTouchOverlay(
                                 val next = config.copy(joystickMode = nextMode)
                                 config = next
                                 GenshinTouchConfigStore.save(context, next)
+                            },
+                        )
+                        OverlayChip(
+                            text = if (isPortrait) {
+                                stringResource(R.string.genshin_touch_orientation_landscape)
+                            } else {
+                                stringResource(R.string.genshin_touch_orientation_portrait)
+                            },
+                            active = isPortrait,
+                            onClick = {
+                                val activity = context as? Activity
+                                activity?.requestedOrientation = if (isPortrait) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                }
+                                menuExpanded = false
                             },
                         )
                     }

@@ -1166,4 +1166,6 @@
     <string name="genshin_touch_drag_mode">Drag</string>
     <string name="genshin_touch_drag_mode_on">Dragging</string>
     <string name="genshin_touch_pc_mode">PC Mode</string>
+    <string name="genshin_touch_orientation_portrait">Portrait</string>
+    <string name="genshin_touch_orientation_landscape">Landscape</string>
 </resources>

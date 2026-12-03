@@ -721,4 +721,6 @@
     <string name="genshin_touch_drag_mode">드래그</string>
     <string name="genshin_touch_drag_mode_on">드래그 중</string>
     <string name="genshin_touch_pc_mode">PC 모드</string>
+    <string name="genshin_touch_orientation_portrait">세로 모드</string>
+    <string name="genshin_touch_orientation_landscape">가로 모드</string>
 </resources>
