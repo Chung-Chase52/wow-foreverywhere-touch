@@ -282,7 +282,12 @@ local function UpdateButtonVisual(btn)
             btn.cooldown:Clear()
         end
         if custom.kind == "click" then
-            btn.count:SetText(custom.label or "1버튼")
+            local hb = _G[custom.value]
+            if hb and hb.GetAttribute and hb:GetAttribute("ready") == true then
+                btn.count:SetText("|cff4ade80" .. (custom.label or "1버튼") .. "|r")
+            else
+                btn.count:SetText("|cfffbbf24준비필요|r")
+            end
         else
             btn.count:SetText((count and count > 0) and tostring(count) or "")
         end
@@ -947,7 +952,7 @@ local function OpenOneButtonConfig()
 
     if not oneBtnFrame then
         local of = CreateFrame("Frame", "GenshinTouchBarOneBtnFrame", UIParent, "BackdropTemplate")
-        of:SetSize(316, 316)
+        of:SetSize(316, 376)
         of:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
         of:SetFrameStrata("DIALOG")
         of:SetMovable(true)
@@ -972,46 +977,75 @@ local function OpenOneButtonConfig()
         title:SetPoint("TOP", of, "TOP", 0, -14)
         title:SetText("야드 원버튼 컨트롤")
 
+        local statusLbl = of:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        statusLbl:SetPoint("TOP", of, "TOP", 0, -38)
+        of.statusLbl = statusLbl
+
         of.execPct = (db and db.feralExecPct) or 30
         of.maxCombo = (db and db.feralMaxCombo) or 5
         of.skipImmune = (db and db.feralSkipImmune) ~= false
 
+        local enableBtn = CreateFrame("Button", "GenshinTouchBarOneBtnToggleBtn", of, "UIPanelButtonTemplate")
+        enableBtn:SetSize(280, 30)
+        enableBtn:SetPoint("TOP", of, "TOP", 0, -60)
+        of.enableBtn = enableBtn
+
         local execLbl = of:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        execLbl:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -52)
+        execLbl:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -104)
 
         local execMinus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
         execMinus:SetSize(44, 28)
-        execMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -46)
+        execMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -98)
         execMinus:SetText("-")
 
         local execPlus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
         execPlus:SetSize(44, 28)
-        execPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -46)
+        execPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -98)
         execPlus:SetText("+")
 
         local comboLbl = of:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        comboLbl:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -88)
+        comboLbl:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -140)
 
         local comboMinus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
         comboMinus:SetSize(44, 28)
-        comboMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -82)
+        comboMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -134)
         comboMinus:SetText("-")
 
         local comboPlus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
         comboPlus:SetSize(44, 28)
-        comboPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -82)
+        comboPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -134)
         comboPlus:SetText("+")
 
         local immuneBtn = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
         immuneBtn:SetSize(280, 30)
-        immuneBtn:SetPoint("TOP", of, "TOP", 0, -122)
+        immuneBtn:SetPoint("TOP", of, "TOP", 0, -174)
 
         local summary = of:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        summary:SetPoint("TOPLEFT", of, "TOPLEFT", 20, -162)
+        summary:SetPoint("TOPLEFT", of, "TOPLEFT", 20, -214)
         summary:SetWidth(276)
         if summary.SetJustifyH then summary:SetJustifyH("LEFT") end
 
+        local function IsOneButtonEnabledOnCat()
+            local e = GetCustomEntry(3, 1)
+            return e and e.kind == "click" and e.value == "HitButton"
+        end
+
         local function RefreshOneBtnUI()
+            local enabledOnCat = IsOneButtonEnabledOnCat()
+            local hb = _G["HitButton"]
+            if not enabledOnCat then
+                statusLbl:SetText("|cff94a3b8상태: 꺼짐 (1번 = 일반 할퀴기)|r")
+            elseif not hb then
+                statusLbl:SetText("|cffff6b6b상태: Stand and Hit 꺼짐/미설치|r")
+            elseif hb.GetAttribute and hb:GetAttribute("ready") == true then
+                statusLbl:SetText("|cff4ade80상태: 준비됨 (즉시 사용 가능)|r")
+            else
+                statusLbl:SetText("|cfffbbf24상태: 준비 안 됨 → [적용·저장] 클릭|r")
+            end
+
+            enableBtn:SetText(enabledOnCat
+                and "원버튼 사용: |cff4ade80켜짐|r (누르면 일반 할퀴기로 전환)"
+                or "원버튼 사용: |cffff6b6b꺼짐|r (누르면 원버튼 켜기)")
             execLbl:SetText(string.format("처형 체력: %d%% 미만 → 이빨", of.execPct))
             comboLbl:SetText(string.format("마무리 버블: %d버블 → 이빨", of.maxCombo))
             immuneBtn:SetText("출혈 면역 몹 갈퀴 스킵: " .. (of.skipImmune and "|cff38bdf8켜짐|r" or "꺼짐"))
@@ -1022,6 +1056,26 @@ local function OpenOneButtonConfig()
                 of.execPct
             ))
         end
+
+        enableBtn:SetScript("OnClick", function()
+            if InCombatLockdown() then return end
+            if IsOneButtonEnabledOnCat() then
+                -- 이슈가 있을 때 즉시 일반 할퀴기(수동)로 복귀
+                SetCustomEntry(3, 1, { kind = "spell", value = "할퀴기", spellId = 5201 })
+                print("|cff38bdf8[GenshinTouchBar]|r 야드 원버튼 OFF → 1번 버튼이 일반 할퀴기로 전환되었습니다.")
+            else
+                SetCustomEntry(3, 1, {
+                    kind = "click",
+                    value = "HitButton",
+                    label = "1버튼",
+                    icon = "Interface\\Icons\\INV_Misc_Gear_01",
+                })
+                print("|cff38bdf8[GenshinTouchBar]|r 야드 원버튼 ON → 1번 버튼에 원버튼이 연결되었습니다.")
+            end
+            RebuildButtonSecureAction(buttons[1])
+            UpdateButtonVisual(buttons[1])
+            RefreshOneBtnUI()
+        end)
 
         execMinus:SetScript("OnClick", function()
             of.execPct = math.max(10, of.execPct - 5)

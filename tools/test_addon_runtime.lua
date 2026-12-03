@@ -435,9 +435,32 @@ local macroText = _G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""
 assert_true(macroText:find("/cancelqueuedspell %[stance:3%]") ~= nil, "Btn1 macro must include /cancelqueuedspell")
 assert_true(macroText:find("/startattack %[stance:3%]") ~= nil, "Btn1 macro must include /startattack")
 assert_true(macroText:find("/click %[stance:3%] HitButton LeftButton 0") ~= nil, "Btn1 macro must send Up-click (LeftButton 0) to HitButton: " .. macroText)
+
+-- Verify ready=false vs ready=true status display & ON/OFF toggle
+local mockHitBtn = MakeFrame("Button", "HitButton", _G.UIParent)
+mockHitBtn:SetAttribute("ready", false)
 currentForm = 3
 eventFrame._scripts.OnEvent(eventFrame, "UPDATE_SHAPESHIFT_FORM")
-assert_eq(_G.GenshinTouchBarBtn1.count:GetText(), "1버튼", "Btn1 badge should display 1버튼 in cat form")
+assert_true(_G.GenshinTouchBarBtn1.count:GetText():find("준비필요") ~= nil, "Btn1 should show 준비필요 when HitButton ready=false")
+
+_G.GenshinTouchBarOneBtnFrame.RefreshOneBtnUI()
+assert_true(_G.GenshinTouchBarOneBtnFrame.statusLbl:GetText():find("준비 안 됨") ~= nil, "Popup status should show 준비 안 됨")
+
+mockHitBtn:SetAttribute("ready", true)
+eventFrame._scripts.OnEvent(eventFrame, "UPDATE_SHAPESHIFT_FORM")
+assert_true(_G.GenshinTouchBarBtn1.count:GetText():find("1버튼") ~= nil, "Btn1 should show 1버튼 when HitButton ready=true")
+_G.GenshinTouchBarOneBtnFrame.RefreshOneBtnUI()
+assert_true(_G.GenshinTouchBarOneBtnFrame.statusLbl:GetText():find("준비됨") ~= nil, "Popup status should show 준비됨")
+
+-- Toggle OFF -> reverts cat form slot 1 to normal 할퀴기 without reload
+_G.GenshinTouchBarOneBtnToggleBtn:Click()
+assert_true(_G.GenshinTouchBarOneBtnFrame.statusLbl:GetText():find("꺼짐") ~= nil, "Popup status should show 꺼짐 after toggle OFF")
+assert_true((_G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""):find("/cast %[stance:3%] 할퀴기") ~= nil, "Toggle OFF should revert Btn1 to 할퀴기")
+assert_eq(reloadCount, 0, "Toggling one-button ON/OFF must not trigger ReloadUI")
+
+-- Toggle ON -> rebinds HitButton
+_G.GenshinTouchBarOneBtnToggleBtn:Click()
+assert_true((_G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""):find("/click %[stance:3%] HitButton LeftButton 0") ~= nil, "Toggle ON should rebind HitButton")
 
 -- 7) GameTooltip anchor moved right of PolestarGuideFrame (not covering bottom-right radial skills)
 local mockTip = MakeFrame("GameTooltip", "GameTooltip", _G.UIParent)
