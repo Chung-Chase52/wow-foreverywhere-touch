@@ -151,7 +151,11 @@ local function RebuildButtonSecureAction(btn)
             elseif entry.kind == "item" then
                 table.insert(lines, "/use " .. cond .. " " .. entry.value)
             elseif entry.kind == "click" then
-                table.insert(lines, "/click " .. cond .. " " .. entry.value)
+                -- Stand and Hit HitButton은 RegisterForClicks("AnyUp") + useOnKeyDown=false이므로
+                -- LeftButton 0 (Up 클릭) + /cancelqueuedspell + /startattack으로 공식 매크로와 동일하게 호출한다.
+                table.insert(lines, "/cancelqueuedspell " .. cond)
+                table.insert(lines, "/startattack " .. cond)
+                table.insert(lines, "/click " .. cond .. " " .. entry.value .. " LeftButton 0")
             end
         end
     end
@@ -249,7 +253,7 @@ local function UpdateButtonVisual(btn)
             usable = true
             count = (GetItemCount and GetItemCount(custom.itemId or custom.value)) or 0
         elseif custom.kind == "click" then
-            tex = custom.icon or "Interface\\Icons\\Ability_Druid_Rake"
+            tex = custom.icon or "Interface\\Icons\\INV_Misc_Gear_01"
             usable = true
             count = 0
         end
@@ -277,7 +281,11 @@ local function UpdateButtonVisual(btn)
         else
             btn.cooldown:Clear()
         end
-        btn.count:SetText((count and count > 0) and tostring(count) or "")
+        if custom.kind == "click" then
+            btn.count:SetText(custom.label or "1버튼")
+        else
+            btn.count:SetText((count and count > 0) and tostring(count) or "")
+        end
         return
     end
 
@@ -775,7 +783,7 @@ local function OpenSkillPicker()
                     elseif custom and custom.kind == "item" then
                         tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
                     elseif custom and custom.kind == "click" then
-                        tex = custom.icon or "Interface\\Icons\\Ability_Druid_Rake"
+                        tex = custom.icon or "Interface\\Icons\\INV_Misc_Gear_01"
                     elseif i <= 6 then
                         tex = GetActionTexture(ResolveActionSlot(i))
                     end
@@ -796,8 +804,8 @@ local function OpenSkillPicker()
             -- Stand and Hit 애드온이 설치되어 있으면 원버튼(HitButton 1~4)을 피커 최상단에 표시
             if SlashCmdList and SlashCmdList["STANDANDHIT"] then
                 local hitButtons = {
-                    { name = "원버튼1", target = "HitButton",  icon = "Interface\\Icons\\Ability_Druid_Rake" },
-                    { name = "원버튼2", target = "HitButton2", icon = "Interface\\Icons\\Ability_Druid_Maul" },
+                    { name = "원버튼1", target = "HitButton",  icon = "Interface\\Icons\\INV_Misc_Gear_01" },
+                    { name = "원버튼2", target = "HitButton2", icon = "Interface\\Icons\\Ability_Warrior_BattleShout" },
                     { name = "원버튼3", target = "HitButton3", icon = "Interface\\Icons\\Spell_Nature_StarFall" },
                     { name = "원버튼4", target = "HitButton4", icon = "Interface\\Icons\\Spell_Nature_HealingTouch" },
                 }
@@ -867,6 +875,217 @@ local function OpenSkillPicker()
     pickerFrame:RefreshSlots()
     pickerFrame:RefreshSpellGrid()
     pickerFrame:Show()
+end
+
+local oneBtnFrame
+
+-- 모바일 전용 초간단 원버튼(야드) 컨트롤 팝업:
+-- 거대한 PC용 /snh 창 대신 핵심 옵션(처형 체력%, 마무리 버블, 면역 스킵)만 직관적으로 조절하고
+-- StandAndHitDB.rules + preparedRules를 함께 저장해 /reload 즉시 자동 Prepare되게 한다.
+local function BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
+    return {
+        {
+            spell = "갈퀴 발톱",
+            condition = "missing",
+            auraSource = "target",
+            aura = "갈퀴 발톱",
+            unit = "target",
+            skipIfImmune = skipImmune == true,
+        },
+        {
+            spell = "흉포한 이빨",
+            condition = "always",
+            unit = "target",
+            comboPoints = { operator = "ge", value = maxCombo },
+        },
+        {
+            spell = "흉포한 이빨",
+            condition = "always",
+            unit = "target",
+            comboPoints = { operator = "ge", value = 1 },
+            healthConditions = {
+                { unit = "target", operator = "lt", percent = execPct },
+            },
+        },
+        {
+            spell = "할퀴기",
+            condition = "always",
+            unit = "target",
+        },
+    }
+end
+
+local function ApplyFeralRulesToStandAndHit(execPct, maxCombo, skipImmune)
+    if type(StandAndHitDB) ~= "table" then
+        StandAndHitDB = {}
+    end
+    local rules = BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
+    local prepared = BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
+    StandAndHitDB.enabled = true
+    StandAndHitDB.autoPrepare = true
+    StandAndHitDB.macroStartAttack = true
+    StandAndHitDB.preparedMacroStartAttack = true
+    StandAndHitDB.preventClipping = true
+    StandAndHitDB.preparedPreventClipping = true
+    StandAndHitDB.showButton = false
+    StandAndHitDB.hideUIErrors = true
+    StandAndHitDB.manualPrepareFailed = nil
+    StandAndHitDB.preparationRequest = nil
+    StandAndHitDB.rules = rules
+    StandAndHitDB.preparedRules = prepared
+end
+
+local function OpenOneButtonConfig()
+    if InCombatLockdown() then
+        print("|cff38bdf8[GenshinTouchBar]|r 전투 중에는 원버튼 설정창을 열 수 없습니다.")
+        return
+    end
+    if configFrame and configFrame:IsShown() then
+        SetUnlocked(false)
+        configFrame:Hide()
+    end
+
+    if not oneBtnFrame then
+        local of = CreateFrame("Frame", "GenshinTouchBarOneBtnFrame", UIParent, "BackdropTemplate")
+        of:SetSize(316, 316)
+        of:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
+        of:SetFrameStrata("DIALOG")
+        of:SetMovable(true)
+        of:EnableMouse(true)
+        of:RegisterForDrag("LeftButton")
+        of:SetScript("OnDragStart", of.StartMoving)
+        of:SetScript("OnDragStop", of.StopMovingOrSizing)
+        if of.SetBackdrop then
+            of:SetBackdrop({
+                bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+                edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+                tile = true, tileSize = 16, edgeSize = 16,
+                insets = { left = 4, right = 4, top = 4, bottom = 4 },
+            })
+        else
+            local bg = of:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints(of)
+            bg:SetColorTexture(0.05, 0.08, 0.14, 0.94)
+        end
+
+        local title = of:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOP", of, "TOP", 0, -14)
+        title:SetText("야드 원버튼 컨트롤")
+
+        of.execPct = (db and db.feralExecPct) or 30
+        of.maxCombo = (db and db.feralMaxCombo) or 5
+        of.skipImmune = (db and db.feralSkipImmune) ~= false
+
+        local execLbl = of:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        execLbl:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -52)
+
+        local execMinus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
+        execMinus:SetSize(44, 28)
+        execMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -46)
+        execMinus:SetText("-")
+
+        local execPlus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
+        execPlus:SetSize(44, 28)
+        execPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -46)
+        execPlus:SetText("+")
+
+        local comboLbl = of:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        comboLbl:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -88)
+
+        local comboMinus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
+        comboMinus:SetSize(44, 28)
+        comboMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -82)
+        comboMinus:SetText("-")
+
+        local comboPlus = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
+        comboPlus:SetSize(44, 28)
+        comboPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -82)
+        comboPlus:SetText("+")
+
+        local immuneBtn = CreateFrame("Button", nil, of, "UIPanelButtonTemplate")
+        immuneBtn:SetSize(280, 30)
+        immuneBtn:SetPoint("TOP", of, "TOP", 0, -122)
+
+        local summary = of:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        summary:SetPoint("TOPLEFT", of, "TOPLEFT", 20, -162)
+        summary:SetWidth(276)
+        if summary.SetJustifyH then summary:SetJustifyH("LEFT") end
+
+        local function RefreshOneBtnUI()
+            execLbl:SetText(string.format("처형 체력: %d%% 미만 → 이빨", of.execPct))
+            comboLbl:SetText(string.format("마무리 버블: %d버블 → 이빨", of.maxCombo))
+            immuneBtn:SetText("출혈 면역 몹 갈퀴 스킵: " .. (of.skipImmune and "|cff38bdf8켜짐|r" or "꺼짐"))
+            summary:SetText(string.format(
+                "|cff94a3b8[현재 1번 버튼 동작 순서]|r\n1. 갈퀴 발톱 (없을 때%s)\n2. 흉포한 이빨 (%d버블 이상)\n3. 흉포한 이빨 (몹 체력 %d%% 미만 · 1버블+)\n4. 할퀴기 (0버블 / 기본)",
+                of.skipImmune and " · 면역 자동스킵" or "",
+                of.maxCombo,
+                of.execPct
+            ))
+        end
+
+        execMinus:SetScript("OnClick", function()
+            of.execPct = math.max(10, of.execPct - 5)
+            RefreshOneBtnUI()
+        end)
+        execPlus:SetScript("OnClick", function()
+            of.execPct = math.min(60, of.execPct + 5)
+            RefreshOneBtnUI()
+        end)
+        comboMinus:SetScript("OnClick", function()
+            of.maxCombo = math.max(3, of.maxCombo - 1)
+            RefreshOneBtnUI()
+        end)
+        comboPlus:SetScript("OnClick", function()
+            of.maxCombo = math.min(5, of.maxCombo + 1)
+            RefreshOneBtnUI()
+        end)
+        immuneBtn:SetScript("OnClick", function()
+            of.skipImmune = not of.skipImmune
+            RefreshOneBtnUI()
+        end)
+
+        local applyBtn = CreateFrame("Button", "GenshinTouchBarOneBtnApplyBtn", of, "UIPanelButtonTemplate, SecureActionButtonTemplate")
+        applyBtn:SetSize(164, 32)
+        applyBtn:SetPoint("BOTTOMLEFT", of, "BOTTOMLEFT", 18, 16)
+        applyBtn:SetText("적용·저장 (/reload)")
+        applyBtn:RegisterForClicks("AnyUp")
+        applyBtn:SetAttribute("type", "macro")
+        applyBtn:SetAttribute("macrotext", "/reload")
+        applyBtn:SetScript("PreClick", function()
+            if db then
+                db.feralExecPct = of.execPct
+                db.feralMaxCombo = of.maxCombo
+                db.feralSkipImmune = of.skipImmune
+            end
+            ApplyFeralRulesToStandAndHit(of.execPct, of.maxCombo, of.skipImmune)
+            -- 표범 폼(3) 1번 메인 버튼에 원버튼1(HitButton) 자동 연결
+            SetCustomEntry(3, 1, {
+                kind = "click",
+                value = "HitButton",
+                label = "1버튼",
+                icon = "Interface\\Icons\\INV_Misc_Gear_01",
+            })
+            RebuildButtonSecureAction(buttons[1])
+            UpdateButtonVisual(buttons[1])
+            UpdateNormalizedSync()
+            of:Hide()
+        end)
+
+        local closeBtn = CreateFrame("Button", "GenshinTouchBarOneBtnCloseBtn", of, "UIPanelButtonTemplate")
+        closeBtn:SetSize(102, 32)
+        closeBtn:SetPoint("BOTTOMRIGHT", of, "BOTTOMRIGHT", -18, 16)
+        closeBtn:SetText("닫기")
+        closeBtn:SetScript("OnClick", function()
+            of:Hide()
+        end)
+
+        of.RefreshOneBtnUI = RefreshOneBtnUI
+        of:Hide()
+        oneBtnFrame = of
+    end
+
+    oneBtnFrame.RefreshOneBtnUI()
+    oneBtnFrame:Show()
 end
 
 -- 인게임 터치 친화적 위치/크기 설정 팝업창
@@ -967,19 +1186,12 @@ local function ToggleConfigFrame()
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
-        -- Stand and Hit (원버튼 딜사이클) 설정창 바로 열기
+        -- 모바일 전용 직관적 원버튼 컨트롤 팝업 열기 (거대한 PC /snh 창 대신)
         local snhBtn = CreateFrame("Button", "GenshinTouchBarOpenSnhBtn", f, "UIPanelButtonTemplate")
         snhBtn:SetSize(244, 30)
         snhBtn:SetPoint("TOP", f, "TOP", 0, -292)
-        snhBtn:SetText("Stand and Hit 열기 (원버튼)")
-        snhBtn:SetScript("OnClick", function()
-            if SlashCmdList and SlashCmdList["STANDANDHIT"] then
-                f:Hide()
-                pcall(SlashCmdList["STANDANDHIT"], "")
-            else
-                print("|cff38bdf8[GenshinTouchBar]|r Stand and Hit 애드온이 활성화되어 있지 않습니다.")
-            end
-        end)
+        snhBtn:SetText("원버튼 설정 (야드 컨트롤)")
+        snhBtn:SetScript("OnClick", OpenOneButtonConfig)
 
         -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%, '적용·저장' 클릭 시 반영)
         local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -1389,6 +1601,27 @@ local function SetupWorldMapNavButtons()
     end)
 end
 
+local tooltipHooked = false
+
+-- 우측 하단 스킬 부채꼴을 가리는 기본 GameTooltip(몹/퀘스트 진행도/스킬 설명)을
+-- 좌측 상단 PolestarGuideFrame 바로 오른쪽 빈 공간으로 이동한다.
+local function SetupTooltipAnchor()
+    if tooltipHooked then return end
+    if not (hooksecurefunc and _G["GameTooltip_SetDefaultAnchor"]) then return end
+    tooltipHooked = true
+    hooksecurefunc("GameTooltip_SetDefaultAnchor", function(tooltip, parent)
+        if not tooltip or not tooltip.ClearAllPoints then return end
+        tooltip:SetOwner(parent or UIParent, "ANCHOR_NONE")
+        tooltip:ClearAllPoints()
+        local polestar = _G["PolestarGuideFrame"]
+        if polestar and polestar.IsShown and polestar:IsShown() then
+            tooltip:SetPoint("TOPLEFT", polestar, "TOPRIGHT", 12, 0)
+        else
+            tooltip:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 220, -14)
+        end
+    end)
+end
+
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         ApplyDefaults()
@@ -1396,12 +1629,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
         CreateRadialButtons()
         ApplyLayoutAndBindings()
         SetupWorldMapNavButtons()
+        SetupTooltipAnchor()
     elseif event == "PLAYER_ENTERING_WORLD" then
         EnsureGamepadEnabled()
         ApplyGameplayAndGraphicsCVars()
         ApplyLayoutAndBindings()
         StartQuestieSuppressionWatcher()
         SetupWorldMapNavButtons()
+        SetupTooltipAnchor()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
             ApplyLayoutAndBindings()

@@ -81,6 +81,11 @@ _G.SetCVar = function(name, value)
 end
 _G.C_CVar = { SetCVar = _G.SetCVar, GetCVar = _G.GetCVar }
 _G.hooksecurefunc = function(tbl, fnName, hook)
+    if type(tbl) == "string" then
+        hook = fnName
+        fnName = tbl
+        tbl = _G
+    end
     local orig = tbl[fnName]
     tbl[fnName] = function(...)
         local r = orig and orig(...)
@@ -124,6 +129,9 @@ _G.C_Map = {
     ClearUserWaypoint = function() end,
 }
 _G.SlashCmdList = {}
+_G.GameTooltip_SetDefaultAnchor = function(tooltip, parent)
+    tooltip._anchorPoint = "BOTTOMRIGHT"
+end
 
 -- Mock Frame factory
 local function MakeFrame(frameType, name, parent, template)
@@ -405,31 +413,41 @@ eventFrame._scripts.OnEvent(eventFrame, "ACTIONBAR_UPDATE_COOLDOWN")
 assert_eq(reloadCount, 0, "Combat event must not reload")
 combatLockdown = false
 
--- 6) Stand and Hit integration test (open button + click entry macro compilation)
-local snhOpened = 0
-_G.SlashCmdList["STANDANDHIT"] = function() snhOpened = snhOpened + 1 end
-assert_true(_G.GenshinTouchBarOpenSnhBtn ~= nil, "Stand and Hit open button must exist")
+-- 6) Mobile One-Button Config UI & Stand and Hit integration test
+_G.SlashCmdList["STANDANDHIT"] = function() end
+assert_true(_G.GenshinTouchBarOpenSnhBtn ~= nil, "One-button config button must exist")
 _G.GenshinTouchBarOpenSnhBtn:Click()
-assert_eq(snhOpened, 1, "Stand and Hit open button must invoke SlashCmdList.STANDANDHIT")
+assert_true(_G.GenshinTouchBarOneBtnFrame and _G.GenshinTouchBarOneBtnFrame:IsShown(), "Mobile one-button config frame should open")
 
--- Register HitButton on stance 3 slot 1 via picker
-currentForm = 3
-local pickerBtn
-for _, child in ipairs(_G.GenshinTouchBarConfigFrame._children) do
-    if child._text and child._text:find("스킬 변경") then
-        pickerBtn = child
-        break
-    end
-end
-assert_true(pickerBtn ~= nil, "Skill picker button must exist")
-pickerBtn:Click()
-assert_true(_G.GenshinTouchBarPickerFrame and _G.GenshinTouchBarPickerFrame:IsShown(), "Picker should open")
--- First entry in picker grid should be Stand and Hit '원버튼1' -> HitButton
-local firstEntry = _G.GenshinTouchBarPickerFrame.spellBtns[1]
-assert_true(firstEntry ~= nil, "First picker entry must exist")
-assert_eq(firstEntry.label:GetText(), "원버튼1", "First picker entry should be Stand and Hit 원버튼1")
-firstEntry:Click()
+-- Apply feral one-button settings -> must populate both StandAndHitDB.rules AND StandAndHitDB.preparedRules
+local oneBtnApply = _G.GenshinTouchBarOneBtnApplyBtn
+assert_true(oneBtnApply ~= nil, "One-button apply button must exist")
+assert_true(oneBtnApply._template:find("SecureActionButtonTemplate") ~= nil, "One-button apply must be SecureActionButtonTemplate")
+assert_eq(oneBtnApply:GetAttribute("macrotext"), "/reload", "One-button apply macrotext must be /reload")
+oneBtnApply:Click()
+assert_true(StandAndHitDB and StandAndHitDB.rules and #StandAndHitDB.rules == 4, "StandAndHitDB.rules must have 4 feral rules")
+assert_true(StandAndHitDB.preparedRules and #StandAndHitDB.preparedRules == 4, "StandAndHitDB.preparedRules must have 4 feral rules for autoPrepare")
+assert_eq(StandAndHitDB.autoPrepare, true, "StandAndHitDB.autoPrepare must be true")
+assert_eq(StandAndHitDB.rules[1].skipIfImmune, true, "Rule 1 Rake must have skipIfImmune=true")
+
+-- Verify Btn1 macro uses AnyUp LeftButton 0 click + /cancelqueuedspell + /startattack
 local macroText = _G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""
-assert_true(macroText:find("/click %[stance:3%] HitButton") ~= nil, "Btn1 macro must click HitButton on stance 3: " .. macroText)
+assert_true(macroText:find("/cancelqueuedspell %[stance:3%]") ~= nil, "Btn1 macro must include /cancelqueuedspell")
+assert_true(macroText:find("/startattack %[stance:3%]") ~= nil, "Btn1 macro must include /startattack")
+assert_true(macroText:find("/click %[stance:3%] HitButton LeftButton 0") ~= nil, "Btn1 macro must send Up-click (LeftButton 0) to HitButton: " .. macroText)
+currentForm = 3
+eventFrame._scripts.OnEvent(eventFrame, "UPDATE_SHAPESHIFT_FORM")
+assert_eq(_G.GenshinTouchBarBtn1.count:GetText(), "1버튼", "Btn1 badge should display 1버튼 in cat form")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (12/12).")
+-- 7) GameTooltip anchor moved right of PolestarGuideFrame (not covering bottom-right radial skills)
+local mockTip = MakeFrame("GameTooltip", "GameTooltip", _G.UIParent)
+function mockTip:SetOwner(owner, anchor) self._owner, self._anchor = owner, anchor end
+function mockTip:SetPoint(pt, relTo, relPt, x, y) self._pt, self._relTo, self._relPt = pt, relTo, relPt end
+_G.PolestarGuideFrame:Show()
+_G.GameTooltip_SetDefaultAnchor(mockTip, _G.UIParent)
+assert_eq(mockTip._anchor, "ANCHOR_NONE", "Tooltip should use ANCHOR_NONE")
+assert_eq(mockTip._pt, "TOPLEFT", "Tooltip should anchor TOPLEFT")
+assert_eq(mockTip._relTo, _G.PolestarGuideFrame, "Tooltip should anchor to PolestarGuideFrame")
+assert_eq(mockTip._relPt, "TOPRIGHT", "Tooltip should sit to the right of PolestarGuideFrame")
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (15/15).")
