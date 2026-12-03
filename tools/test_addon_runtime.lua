@@ -497,8 +497,21 @@ _G.TargetFrame = MakeFrame("Frame", "TargetFrame", _G.UIParent)
 _G.ChatFrame1 = MakeFrame("Frame", "ChatFrame1", _G.UIParent)
 _G.ToggleWorldMap = function() _G.WorldMapFrame:Show() end
 _G.GetBindingKey = function(action) if action == "TOGGLEWORLDMAP" then return "M" end end
+local sideBarButtons = {}
+for _, bn in ipairs({ "MultiBarRightButton1", "MultiBarLeftButton1" }) do
+    local b = MakeFrame("CheckButton", bn, _G.UIParent)
+    b._mouse = true
+    b.Show = function() table.insert(protectedViolations, bn .. ":Show") end
+    b.Hide = function() table.insert(protectedViolations, bn .. ":Hide") end
+    b.SetScale = function() table.insert(protectedViolations, bn .. ":SetScale") end
+    _G[bn] = b
+    table.insert(sideBarButtons, b)
+end
 local savedLandscapeMain = GenshinTouchBarDB.mainSize
 eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+for _, b in ipairs(sideBarButtons) do
+    assert_eq(b._mouse, false, "Portrait mode must disable mouse on faded side action bar buttons (" .. b._name .. ")")
+end
 assert_eq(cvarStore["uiScale"], "0.64", "Portrait mode should apply portrait uiScale on login")
 assert_true(_G.GenshinPortraitDock and _G.GenshinPortraitDock:IsShown(), "Portrait custom bottom dock should be shown")
 assert_eq(_G.MainMenuBar._alpha, 0, "Portrait mode should fade MainMenuBar via SetAlpha(0) only")
@@ -558,9 +571,13 @@ _G.GetScreenHeight = function() return 652 end
 eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
 assert_true(not _G.GenshinPortraitDock:IsShown(), "Landscape mode must hide portrait custom bottom dock")
 assert_eq(_G.MainMenuBar._alpha, 1, "Landscape mode must restore MainMenuBar alpha=1")
+for _, b in ipairs(sideBarButtons) do
+    assert_eq(b._mouse, true, "Landscape mode must restore mouse on side action bar buttons (" .. b._name .. ")")
+end
+assert_eq(#protectedViolations, 0, "Side action bars must never get Show/Hide/SetScale")
 assert_eq(cvarStore["uiScale"], "0.75", "Landscape mode must restore mobileUiScale")
 assert_eq(om.windowScale, 1, "Landscape mode must restore the user's OpenMap map size")
 assert_eq(om.window[1], "TOPLEFT", "Landscape mode must restore the user's OpenMap map position")
 assert_eq(GenshinTouchBarDB.portraitOpenMapBackup, nil, "OpenMap backup must be cleared after restore")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (22/22).")
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (23/23).")

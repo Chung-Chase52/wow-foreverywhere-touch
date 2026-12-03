@@ -1320,13 +1320,18 @@ local function ApplyDefaultBarVisibility()
         local bar = _G[barName]
         if bar and bar.SetAlpha then pcall(bar.SetAlpha, bar, barAlpha) end
     end
+    -- 우측 추가 바는 하단 도크가 덮지 않아 투명 상태로도 탭을 받아 스킬/아이템이 몰래 사용된다.
+    -- 세로 모드에서는 마우스를 끄고 가로 모드에서 복원한다 (보호 프레임이라 전투 중에는 전투 후로 미룬다).
+    local sideBarMouse = not IsPortraitMode()
+    if InCombatLockdown() then pendingLayout = true end
     for i = 1, 12 do
         local ab = _G["ActionButton" .. i]
         if ab and ab.SetAlpha then pcall(ab.SetAlpha, ab, barAlpha) end
-        local rb = _G["MultiBarRightButton" .. i]
-        if rb and rb.SetAlpha then pcall(rb.SetAlpha, rb, barAlpha) end
-        local lb = _G["MultiBarLeftButton" .. i]
-        if lb and lb.SetAlpha then pcall(lb.SetAlpha, lb, barAlpha) end
+        for _, prefix in ipairs({ "MultiBarRightButton", "MultiBarLeftButton" }) do
+            local sb = _G[prefix .. i]
+            if sb and sb.SetAlpha then pcall(sb.SetAlpha, sb, barAlpha) end
+            if sb and sb.EnableMouse and not InCombatLockdown() then pcall(sb.EnableMouse, sb, sideBarMouse) end
+        end
     end
     for i = 1, 6 do
         local sb = _G["StanceButton" .. i]
