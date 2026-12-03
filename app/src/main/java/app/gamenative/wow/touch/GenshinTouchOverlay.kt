@@ -89,7 +89,9 @@ private fun hasExternalMouse(context: Context): Boolean {
         val dev = im.getInputDevice(id) ?: continue
         if (dev.isVirtual) continue
         val isMouse = (dev.sources and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
-        if (isMouse) return true
+        // 삼성 내장 sec_touchpad는 외부 장치가 아닌데도 KEYBOARD | MOUSE | TOUCHPAD 를 보고해 PC 모드로 오인된다
+        val isTouchpad = (dev.sources and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD
+        if (isMouse && !isTouchpad) return true
     }
     return false
 }

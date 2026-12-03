@@ -613,17 +613,37 @@ UpdateDruidManaBar = function()
     end
 end
 
+-- OpenMap(Map/Window.lua)은 창 모드 지도의 SetScale/SetPoint/SetSize에 훅을 걸어
+-- 자기 설정(OpenMapDB.worldmap.windowScale / window)으로 즉시 되돌린다. 최대화 상태는 스케일 1로 고정한다.
+-- 그래서 지도는 직접 SetScale 하지 않고 OpenMap 설정값을 바꿔 OpenMap이 적용하게 한다.
+local function GetOpenMapSettings()
+    local omdb = _G["OpenMapDB"]
+    local om = type(omdb) == "table" and omdb.worldmap
+    if type(om) == "table" then return om end
+    return nil
+end
+
 local function FitPanelToPortrait(frame)
     if not IsPortraitMode() or not frame or InCombatLockdown() then return end
     local uiW = (UIParent and UIParent:GetWidth()) or 553
     local fw = (frame.GetWidth and frame:GetWidth()) or 0
-    -- WorldMapFrame은 우측에 QuestMapFrame(~300px)이 붙으므로 합산 폭 기준으로 축소해 잘림 방지
     if frame == _G["WorldMapFrame"] then
-        local qmf = _G["QuestMapFrame"]
-        local extraW = (qmf and qmf.IsShown and qmf:IsShown() and qmf.GetWidth and qmf:GetWidth()) or 290
-        fw = math.max(fw, 700) + extraW
-    end
-    if fw > 0 then
+        -- 최대화 지도는 OpenMap이 스케일 1 + 화면 폭 채우기로 맞추므로 건드리지 않는다
+        if frame.IsMaximized and frame:IsMaximized() then return end
+        if fw <= 0 then return end
+        local mapScale = math.min(1, (uiW * 0.96) / fw)
+        if mapScale < 0.35 then mapScale = 0.35 end
+        local om = GetOpenMapSettings()
+        if om then
+            -- 가로 모드 복귀 시 되돌릴 사용자 원래 값 (세로 진입 시 1회 보관)
+            if db and not db.portraitOpenMapBackup then
+                db.portraitOpenMapBackup = { windowScale = om.windowScale or 1, window = om.window or false }
+            end
+            om.windowScale = mapScale
+            om.window = { "CENTER", "CENTER", 0, 50 }
+        end
+        if frame.SetScale then pcall(frame.SetScale, frame, mapScale) end
+    elseif fw > 0 then
         local targetScale = math.min(0.86, (uiW * 0.94) / fw)
         if targetScale < 0.35 then targetScale = 0.35 end
         if frame.SetScale then pcall(frame.SetScale, frame, targetScale) end
@@ -634,8 +654,19 @@ local function FitPanelToPortrait(frame)
     end
 end
 
+local worldMapSyncHooked = false
+
 local function EnsurePortraitPanelHooks()
     if not IsPortraitMode() then return end
+    local wm = _G["WorldMapFrame"]
+    if wm and not worldMapSyncHooked and hooksecurefunc and wm.SynchronizeDisplayState then
+        worldMapSyncHooked = true
+        pcall(hooksecurefunc, wm, "SynchronizeDisplayState", function()
+            if IsPortraitMode() and wm:IsShown() then
+                FitPanelToPortrait(wm)
+            end
+        end)
+    end
     local panelNames = {
         "CharacterFrame",
         "QuestLogFrame",
@@ -676,6 +707,20 @@ local function PositionPortraitBuffs()
         pcall(bf.ClearAllPoints, bf)
         -- 버프창을 우측 최상단에 배치 (그 아래에 접이식 드랍박스 버튼과 미니맵 배치)
         pcall(bf.SetPoint, bf, "TOPRIGHT", UIParent, "TOPRIGHT", -6, -8)
+    end
+    -- 디버프 / 추가 경험치(DebuffFrame / DebuffButton1 / TemporaryEnchantFrame)는 미니맵 좌표 옆으로 이동
+    local mm = _G["MinimapCluster"]
+    for _, dfName in ipairs({ "DebuffFrame", "DebuffButton1", "TemporaryEnchantFrame" }) do
+        local df = _G[dfName]
+        if df and df.ClearAllPoints then
+            if df.SetScale then pcall(df.SetScale, df, 0.72) end
+            pcall(df.ClearAllPoints, df)
+            if mm then
+                pcall(df.SetPoint, df, "RIGHT", mm, "BOTTOMLEFT", -6, 6)
+            else
+                pcall(df.SetPoint, df, "TOPRIGHT", UIParent, "TOPRIGHT", -145, -240)
+            end
+        end
     end
 end
 
@@ -1035,6 +1080,13 @@ end
 local function ApplyPortraitHudLayout()
     if not IsPortraitMode() then
         if portraitDockFrame then portraitDockFrame:Hide() end
+        -- 가로 모드 복귀 시 OpenMap 원래 크기·위치 복원
+        local om = GetOpenMapSettings()
+        if om and db and db.portraitOpenMapBackup then
+            om.windowScale = db.portraitOpenMapBackup.windowScale or 1
+            om.window = db.portraitOpenMapBackup.window or false
+            db.portraitOpenMapBackup = nil
+        end
         return
     end
     if InCombatLockdown() then return end
@@ -1071,9 +1123,10 @@ local function ApplyPortraitHudLayout()
 
     local navArrow = _G["PolestarNavArrow"]
     if navArrow and navArrow.ClearAllPoints then
-        if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, 0.72) end
+        if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, 0.74) end
         pcall(navArrow.ClearAllPoints, navArrow)
-        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -56)
+        -- 기존 추가 경험치 자리(상단 중앙 살짝 아래)로 길안내 화살표 이동
+        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -145)
     end
 
     -- 플레이어·대상 스테이터스바를 캐릭터 양옆 중앙 높이로 이동
