@@ -656,6 +656,36 @@ end
 
 local worldMapSyncHooked = false
 
+-- 진단(임시): 세로 모드에서 화면 탭 중 지도가 의도치 않게 열리는 원인 추적용.
+-- 지도가 열릴 때 마우스 아래 프레임과 호출 스택을 채팅창에 남긴다. 원인 확인 후 제거한다.
+local mapOpenDiagHooked = false
+local function HookMapOpenDiagnostics()
+    local wm = _G["WorldMapFrame"]
+    if mapOpenDiagHooked or not wm or not wm.HookScript then return end
+    mapOpenDiagHooked = true
+    wm:HookScript("OnShow", function()
+        if not IsPortraitMode() then return end
+        local focus
+        if GetMouseFoci then
+            local foci = GetMouseFoci()
+            focus = foci and foci[1]
+        elseif GetMouseFocus then
+            focus = GetMouseFocus()
+        end
+        local function NameOf(f)
+            if not f then return "nil" end
+            local n = f.GetName and f:GetName()
+            return n or tostring(f)
+        end
+        local parent = focus and focus.GetParent and focus:GetParent()
+        print(string.format("|cff38bdf8[GenshinTouchBar]|r MapOpen focus=%s parent=%s", NameOf(focus), NameOf(parent)))
+        local stack = (debugstack and debugstack(2, 5, 0)) or ""
+        for line in string.gmatch(stack, "[^\n]+") do
+            print("  " .. line)
+        end
+    end)
+end
+
 local function EnsurePortraitPanelHooks()
     if not IsPortraitMode() then return end
     local wm = _G["WorldMapFrame"]
@@ -1094,6 +1124,7 @@ local function ApplyPortraitHudLayout()
     pcall(EnsurePortraitBottomDock)
     pcall(UpdatePortraitBottomDock)
     pcall(EnsurePortraitPanelHooks)
+    pcall(HookMapOpenDiagnostics)
 
     local minimap = _G["MinimapCluster"]
     if minimap and minimap.ClearAllPoints then

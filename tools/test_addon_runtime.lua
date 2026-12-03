@@ -509,7 +509,17 @@ _G.WorldMapFrame:SetWidth(1000)
 _G.hooksecurefunc(_G.WorldMapFrame, "SetScale", function(self)
     self._scale = _G.OpenMapDB.worldmap.windowScale -- OpenMap Window.lua Hold() -> Apply()
 end)
+_G.GetMouseFocus = function() return _G.PlayerFrame end
+local printed = {}
+local realPrint = print
+_G.print = function(...) table.insert(printed, table.concat({ ... }, " ")) end
 _G.WorldMapFrame:Show()
+_G.print = realPrint
+local diagLine = false
+for _, l in ipairs(printed) do
+    if l:find("MapOpen focus=PlayerFrame", 1, true) then diagLine = true end
+end
+assert_true(diagLine, "Portrait map open must log the frame under the mouse for diagnosis")
 local om = _G.OpenMapDB.worldmap
 assert_true(om.windowScale < 1, "Portrait must shrink the map through OpenMapDB.worldmap.windowScale")
 assert_eq(_G.WorldMapFrame._scale, om.windowScale, "Map scale must stay shrunk after OpenMap re-applies its setting")
@@ -527,4 +537,4 @@ assert_eq(om.windowScale, 1, "Landscape mode must restore the user's OpenMap map
 assert_eq(om.window[1], "TOPLEFT", "Landscape mode must restore the user's OpenMap map position")
 assert_eq(GenshinTouchBarDB.portraitOpenMapBackup, nil, "OpenMap backup must be cleared after restore")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (19/19).")
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (20/20).")
