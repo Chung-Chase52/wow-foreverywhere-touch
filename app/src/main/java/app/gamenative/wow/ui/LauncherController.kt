@@ -118,6 +118,14 @@ class LauncherController(
 
     /** Why the last app update download failed, until the player retries or closes it. */
     var appUpdateError by mutableStateOf<String?>(null)
+
+    var launchPortrait by mutableStateOf(app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait)
+        private set
+
+    fun toggleLaunchPortrait() {
+        launchPortrait = !launchPortrait
+        app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait = launchPortrait
+    }
     var downloadedApk by mutableStateOf<File?>(null)
         private set
     var needsInstallPermission by mutableStateOf(false)
@@ -310,7 +318,14 @@ class LauncherController(
         launchJob = scope.launch {
             val preparationJob = coroutineContext.job
             try {
-                val screenSize = fitScreenSizeToWindow(context, gpu.screenSize)
+                val baseScreenSize = fitScreenSizeToWindow(context, gpu.screenSize)
+                val screenSize = if (launchPortrait) {
+                    val parts = baseScreenSize.split("x")
+                    if (parts.size == 2) "${parts[1]}x${parts[0]}" else baseScreenSize
+                } else {
+                    baseScreenSize
+                }
+                app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait = launchPortrait
                 val containerId = withContext(Dispatchers.IO) {
                     launchPreparationLock.withLock {
                         prepareLaunch(context, File(gamePath), product, gpu, screenSize) { message, fraction ->

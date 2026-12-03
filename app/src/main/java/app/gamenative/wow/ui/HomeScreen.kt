@@ -160,11 +160,45 @@ private fun PlayTile(launcher: LauncherController, onOpenGame: () -> Unit, modif
         art = ForeverArt.KEY_ART,
         titleStyle = Fw.Hero,
         footer = {
-            when {
-                launcher.busy -> FwActionBar(stringResource(R.string.fw_working), enabled = false)
-                launcher.filesMissing -> FwActionBar(stringResource(R.string.fw_set_up))
-                version?.isOutdated == true -> FwActionBar(stringResource(R.string.fw_update))
-                else -> FwActionBar(stringResource(R.string.fw_play), enabled = launcher.canPlay)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when {
+                    launcher.busy -> FwActionBar(stringResource(R.string.fw_working), enabled = false)
+                    launcher.filesMissing -> FwActionBar(stringResource(R.string.fw_set_up))
+                    version?.isOutdated == true -> FwActionBar(stringResource(R.string.fw_update))
+                    else -> FwActionBar(stringResource(R.string.fw_play), enabled = launcher.canPlay)
+                }
+                if (!launcher.busy && !launcher.filesMissing) {
+                    val portraitOn = launcher.launchPortrait
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (portraitOn) Color(0xFF0EA5E9).copy(alpha = 0.25f) else Fw.Stone2,
+                                Fw.Shape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (portraitOn) Color(0xFF38BDF8) else Fw.Ash.copy(alpha = 0.45f),
+                                Fw.Shape,
+                            )
+                            .clickable { launcher.toggleLaunchPortrait() }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (portraitOn) R.string.genshin_touch_launch_portrait_on
+                                else R.string.genshin_touch_launch_portrait_off,
+                            ),
+                            style = Fw.Label.copy(
+                                color = if (portraitOn) Color(0xFF38BDF8) else Fw.Bone,
+                                fontSize = 12.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         },
         onClick = {

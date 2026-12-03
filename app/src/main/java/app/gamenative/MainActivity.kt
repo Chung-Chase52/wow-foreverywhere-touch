@@ -377,6 +377,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setOrientationTo(conformTo: EnumSet<Orientation>) {
+        if (app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait &&
+            (conformTo.contains(Orientation.LANDSCAPE) || conformTo.contains(Orientation.REVERSE_LANDSCAPE)) &&
+            !conformTo.contains(Orientation.PORTRAIT)
+        ) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            return
+        }
         requestedOrientation = when {
             conformTo.contains(Orientation.PORTRAIT) -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             conformTo.contains(Orientation.LANDSCAPE) && conformTo.contains(Orientation.REVERSE_LANDSCAPE) ->
