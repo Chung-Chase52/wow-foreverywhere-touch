@@ -510,42 +510,117 @@ fun GenshinTouchOverlay(
         }
 
         // 3. 상단 컴팩트 제어 칩 + 메뉴 / 캘리브레이션 패널
+        // 세로 모드: 우측 상단 버프창 바로 아래에 접이식 드랍박스로 배치 (평소엔 1개 소형 칩으로 접혀 있음)
+        // 가로 모드: 기존 상단 중앙 칩 그대로 유지
+        var portraitControlsExpanded by remember { mutableStateOf(false) }
         Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = if (isPortrait) {
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 46.dp, end = 6.dp)
+            } else {
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+            },
+            horizontalAlignment = if (isPortrait) Alignment.End else Alignment.CenterHorizontally,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isPcMode) {
-                    OverlayChip(
-                        text = stringResource(R.string.genshin_touch_pc_mode),
-                        active = true,
-                        onClick = { pcModeOverride = false },
-                    )
-                    OverlayChip(
-                        text = stringResource(R.string.genshin_touch_addon_settings),
-                        active = false,
-                        onClick = {
-                            controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
-                            pendingReloadSyncToken++
-                        },
-                    )
-                } else {
-                    OverlayChip(
-                        text = if (config.enabled) {
-                            stringResource(R.string.genshin_touch_chip_on)
+            if (isPortrait) {
+                val collapsedLabel = when {
+                    isPcMode -> "${stringResource(R.string.genshin_touch_pc_mode)} ${if (portraitControlsExpanded) "▴" else "▾"}"
+                    dragMode -> "${stringResource(R.string.genshin_touch_drag_mode_on)} ${if (portraitControlsExpanded) "▴" else "▾"}"
+                    else -> "⚙ ${if (portraitControlsExpanded) "▴" else "▾"}"
+                }
+                OverlayChip(
+                    text = collapsedLabel,
+                    active = isPcMode || dragMode || portraitControlsExpanded,
+                    onClick = {
+                        portraitControlsExpanded = !portraitControlsExpanded
+                        if (!portraitControlsExpanded) menuExpanded = false
+                    },
+                )
+                if (portraitControlsExpanded) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        if (isPcMode) {
+                            OverlayChip(
+                                text = stringResource(R.string.genshin_touch_pc_mode),
+                                active = true,
+                                onClick = {
+                                    pcModeOverride = false
+                                    portraitControlsExpanded = false
+                                },
+                            )
+                            OverlayChip(
+                                text = stringResource(R.string.genshin_touch_addon_settings),
+                                active = false,
+                                onClick = {
+                                    controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
+                                    pendingReloadSyncToken++
+                                    portraitControlsExpanded = false
+                                },
+                            )
                         } else {
-                            stringResource(R.string.genshin_touch_chip_off)
-                        },
-                        active = config.enabled,
-                        onClick = { menuExpanded = !menuExpanded },
-                    )
-
-                    if (config.enabled) {
+                            OverlayChip(
+                                text = if (config.enabled) {
+                                    stringResource(R.string.genshin_touch_chip_on)
+                                } else {
+                                    stringResource(R.string.genshin_touch_chip_off)
+                                },
+                                active = config.enabled,
+                                onClick = { menuExpanded = !menuExpanded },
+                            )
+                            if (config.enabled) {
+                                OverlayChip(
+                                    text = stringResource(R.string.genshin_touch_addon_settings),
+                                    active = false,
+                                    onClick = {
+                                        controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
+                                        pendingReloadSyncToken++
+                                        portraitControlsExpanded = false
+                                    },
+                                )
+                                OverlayChip(
+                                    text = if (dragMode) {
+                                        stringResource(R.string.genshin_touch_drag_mode_on)
+                                    } else {
+                                        stringResource(R.string.genshin_touch_drag_mode)
+                                    },
+                                    active = dragMode,
+                                    onClick = {
+                                        dragMode = !dragMode
+                                        if (!dragMode) pendingReloadSyncToken++
+                                        portraitControlsExpanded = false
+                                    },
+                                )
+                                if (externalMouseConnected) {
+                                    OverlayChip(
+                                        text = stringResource(R.string.genshin_touch_pc_mode),
+                                        active = false,
+                                        onClick = {
+                                            pcModeOverride = true
+                                            portraitControlsExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isPcMode) {
+                        OverlayChip(
+                            text = stringResource(R.string.genshin_touch_pc_mode),
+                            active = true,
+                            onClick = { pcModeOverride = false },
+                        )
                         OverlayChip(
                             text = stringResource(R.string.genshin_touch_addon_settings),
                             active = false,
@@ -554,31 +629,51 @@ fun GenshinTouchOverlay(
                                 pendingReloadSyncToken++
                             },
                         )
+                    } else {
                         OverlayChip(
-                            text = if (dragMode) {
-                                stringResource(R.string.genshin_touch_drag_mode_on)
+                            text = if (config.enabled) {
+                                stringResource(R.string.genshin_touch_chip_on)
                             } else {
-                                stringResource(R.string.genshin_touch_drag_mode)
+                                stringResource(R.string.genshin_touch_chip_off)
                             },
-                            active = dragMode,
-                            onClick = {
-                                dragMode = !dragMode
-                                if (!dragMode) {
-                                    pendingReloadSyncToken++
-                                }
-                            },
+                            active = config.enabled,
+                            onClick = { menuExpanded = !menuExpanded },
                         )
-                        if (externalMouseConnected) {
+
+                        if (config.enabled) {
                             OverlayChip(
-                                text = stringResource(R.string.genshin_touch_pc_mode),
+                                text = stringResource(R.string.genshin_touch_addon_settings),
                                 active = false,
-                                onClick = { pcModeOverride = true },
+                                onClick = {
+                                    controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
+                                    pendingReloadSyncToken++
+                                },
                             )
+                            OverlayChip(
+                                text = if (dragMode) {
+                                    stringResource(R.string.genshin_touch_drag_mode_on)
+                                } else {
+                                    stringResource(R.string.genshin_touch_drag_mode)
+                                },
+                                active = dragMode,
+                                onClick = {
+                                    dragMode = !dragMode
+                                    if (!dragMode) {
+                                        pendingReloadSyncToken++
+                                    }
+                                },
+                            )
+                            if (externalMouseConnected) {
+                                OverlayChip(
+                                    text = stringResource(R.string.genshin_touch_pc_mode),
+                                    active = false,
+                                    onClick = { pcModeOverride = true },
+                                )
+                            }
                         }
                     }
-                }
 
-                if (menuExpanded) {
+                    if (menuExpanded) {
                     OverlayChip(
                         text = if (config.enabled) {
                             stringResource(R.string.genshin_touch_disable)
@@ -652,6 +747,64 @@ fun GenshinTouchOverlay(
                                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                                 }
                                 menuExpanded = false
+                            },
+                        )
+                    }
+                }
+                }
+            }
+
+            if (isPortrait && portraitControlsExpanded && menuExpanded) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    OverlayChip(
+                        text = if (config.enabled) {
+                            stringResource(R.string.genshin_touch_disable)
+                        } else {
+                            stringResource(R.string.genshin_touch_enable)
+                        },
+                        active = false,
+                        onClick = {
+                            val next = config.copy(enabled = !config.enabled)
+                            config = next
+                            GenshinTouchConfigStore.save(context, next)
+                            if (!next.enabled) {
+                                PluviaApp.inputControlsView?.visibility = View.VISIBLE
+                            }
+                        },
+                    )
+                    if (config.enabled) {
+                        OverlayChip(
+                            text = if (editMode) {
+                                stringResource(R.string.genshin_touch_edit_done)
+                            } else {
+                                stringResource(R.string.genshin_touch_edit)
+                            },
+                            active = editMode,
+                            onClick = {
+                                editMode = !editMode
+                                if (!editMode) GenshinTouchConfigStore.save(context, config)
+                            },
+                        )
+                        OverlayChip(
+                            text = stringResource(R.string.genshin_touch_sync),
+                            active = false,
+                            onClick = {
+                                syncNow(force = true)
+                                menuExpanded = false
+                                portraitControlsExpanded = false
+                            },
+                        )
+                        OverlayChip(
+                            text = stringResource(R.string.genshin_touch_orientation_landscape),
+                            active = true,
+                            onClick = {
+                                (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                menuExpanded = false
+                                portraitControlsExpanded = false
                             },
                         )
                     }

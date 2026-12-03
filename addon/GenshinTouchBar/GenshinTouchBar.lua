@@ -433,6 +433,7 @@ local function UpdateButtonVisual(btn)
 end
 
 local UpdatePortraitBottomDock
+local UpdateDruidManaBar
 
 local function UpdateAllVisuals()
     for _, btn in ipairs(buttons) do
@@ -443,6 +444,9 @@ local function UpdateAllVisuals()
     end
     if UpdatePortraitBottomDock then
         UpdatePortraitBottomDock()
+    end
+    if UpdateDruidManaBar then
+        pcall(UpdateDruidManaBar)
     end
 end
 
@@ -524,7 +528,21 @@ local function ApplyQuestAndPolestarLayout()
         end
         polestar:ClearAllPoints()
         if IsPortraitMode() then
-            polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -76)
+            polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -8)
+            -- 폴스타 가이드 배경만 반투명 처리 (글자는 선명하게 유지)
+            if polestar.SetBackdropColor then
+                pcall(polestar.SetBackdropColor, polestar, 0.05, 0.07, 0.12, 0.48)
+            end
+            if polestar.GetRegions then
+                for _, region in ipairs({ polestar:GetRegions() }) do
+                    if region and region.GetObjectType and region:GetObjectType() == "Texture" and region.GetDrawLayer then
+                        local layer = region:GetDrawLayer()
+                        if layer == "BACKGROUND" and region.SetAlpha then
+                            pcall(region.SetAlpha, region, 0.45)
+                        end
+                    end
+                end
+            end
         else
             polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 12, -14)
         end
@@ -544,14 +562,70 @@ local portraitDockFrame = nil
 local portraitFormButtons = {}
 local portraitActionButtons = {}
 local portraitPanelsHooked = {}
+local druidManaBar = nil
+
+UpdateDruidManaBar = function()
+    if not UnitClass or not UnitPower or not UnitPowerMax or not UnitPowerType then return end
+    local _, classToken = UnitClass("player")
+    if classToken ~= "DRUID" then
+        if druidManaBar then druidManaBar:Hide() end
+        return
+    end
+    local pf = _G["PlayerFrame"]
+    if not pf then return end
+    if not druidManaBar then
+        local bar = CreateFrame("StatusBar", "GenshinDruidManaBar", pf)
+        bar:SetSize(118, 11)
+        bar:SetPoint("TOPLEFT", pf, "BOTTOMLEFT", 106, 22)
+        bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        bar:SetStatusBarColor(0.15, 0.48, 0.98, 0.95)
+
+        local bg = bar:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(bar)
+        bg:SetColorTexture(0.04, 0.06, 0.12, 0.85)
+
+        local border = bar:CreateTexture(nil, "BORDER")
+        border:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
+        border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
+        border:SetColorTexture(0.75, 0.62, 0.30, 0.75)
+
+        local txt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        bar.text = txt
+        bar:Hide()
+        druidManaBar = bar
+    end
+
+    local powerType = UnitPowerType("player")
+    -- 표범(기력=3) / 곰(분노=1) 등 마나(0)가 아닌 변신 폼일 때만 기력/분노 아래에 마나바 표시
+    if powerType ~= 0 then
+        local curMana = UnitPower("player", 0) or 0
+        local maxMana = UnitPowerMax("player", 0) or 1
+        if maxMana <= 0 then maxMana = 1 end
+        druidManaBar:SetMinMaxValues(0, maxMana)
+        druidManaBar:SetValue(curMana)
+        if druidManaBar.text then
+            druidManaBar.text:SetText(string.format("%d / %d", curMana, maxMana))
+        end
+        druidManaBar:Show()
+    else
+        druidManaBar:Hide()
+    end
+end
 
 local function FitPanelToPortrait(frame)
     if not IsPortraitMode() or not frame or InCombatLockdown() then return end
     local uiW = (UIParent and UIParent:GetWidth()) or 553
     local fw = (frame.GetWidth and frame:GetWidth()) or 0
+    -- WorldMapFrame은 우측에 QuestMapFrame(~300px)이 붙으므로 합산 폭 기준으로 축소해 잘림 방지
+    if frame == _G["WorldMapFrame"] then
+        local qmf = _G["QuestMapFrame"]
+        local extraW = (qmf and qmf.IsShown and qmf:IsShown() and qmf.GetWidth and qmf:GetWidth()) or 290
+        fw = math.max(fw, 700) + extraW
+    end
     if fw > 0 then
-        local targetScale = math.min(0.86, (uiW * 0.92) / fw)
-        if targetScale < 0.45 then targetScale = 0.45 end
+        local targetScale = math.min(0.86, (uiW * 0.94) / fw)
+        if targetScale < 0.35 then targetScale = 0.35 end
         if frame.SetScale then pcall(frame.SetScale, frame, targetScale) end
     end
     if frame.ClearAllPoints and frame.SetPoint then
@@ -581,6 +655,14 @@ local function EnsurePortraitPanelHooks()
             portraitPanelsHooked[name] = true
             pcall(f.HookScript, f, "OnShow", function(self)
                 FitPanelToPortrait(self)
+                -- WorldMapFrame 등 SynchronizeDisplayState가 OnShow 직후 스케일을 1.0으로 되돌리는 창 재보정
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0.05, function()
+                        if self and self.IsShown and self:IsShown() then
+                            FitPanelToPortrait(self)
+                        end
+                    end)
+                end
             end)
         end
     end
@@ -589,15 +671,11 @@ end
 local function PositionPortraitBuffs()
     if not IsPortraitMode() or InCombatLockdown() then return end
     local bf = _G["BuffFrame"]
-    local mm = _G["MinimapCluster"]
     if bf and bf.ClearAllPoints then
         if bf.SetScale then pcall(bf.SetScale, bf, 0.72) end
         pcall(bf.ClearAllPoints, bf)
-        if mm then
-            pcall(bf.SetPoint, bf, "TOPRIGHT", mm, "BOTTOMRIGHT", -4, -18)
-        else
-            pcall(bf.SetPoint, bf, "TOPRIGHT", UIParent, "TOPRIGHT", -8, -230)
-        end
+        -- 버프창을 우측 최상단에 배치 (그 아래에 접이식 드랍박스 버튼과 미니맵 배치)
+        pcall(bf.SetPoint, bf, "TOPRIGHT", UIParent, "TOPRIGHT", -6, -8)
     end
 end
 
@@ -967,9 +1045,22 @@ local function ApplyPortraitHudLayout()
 
     local minimap = _G["MinimapCluster"]
     if minimap and minimap.ClearAllPoints then
-        if minimap.SetScale then pcall(minimap.SetScale, minimap, 0.72) end
+        if minimap.SetScale then pcall(minimap.SetScale, minimap, 0.66) end
         pcall(minimap.ClearAllPoints, minimap)
-        pcall(minimap.SetPoint, minimap, "TOPRIGHT", UIParent, "TOPRIGHT", -4, -76)
+        -- 우측 최상단 버프창(-8) + 드랍박스 칩(-56) 바로 아래에 원형 미니맵만 깔끔하게 배치
+        pcall(minimap.SetPoint, minimap, "TOPRIGHT", UIParent, "TOPRIGHT", -4, -118)
+    end
+    -- 미니맵 상단 구역명/나침반/시계 장식 제거 (깔끔한 원형 지도만 유지)
+    for _, mmDeco in ipairs({
+        "MinimapBorderTop",
+        "MinimapZoneTextButton",
+        "MinimapNorthTag",
+        "MiniMapWorldMapButton",
+        "GameTimeFrame",
+        "MinimapToggleButton",
+    }) do
+        local d = _G[mmDeco]
+        if d and d.SetAlpha then pcall(d.SetAlpha, d, 0) end
     end
 
     pcall(PositionPortraitBuffs)
@@ -982,24 +1073,27 @@ local function ApplyPortraitHudLayout()
     if navArrow and navArrow.ClearAllPoints then
         if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, 0.72) end
         pcall(navArrow.ClearAllPoints, navArrow)
-        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -82)
+        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -56)
     end
 
+    -- 플레이어·대상 스테이터스바를 캐릭터 양옆 중앙 높이로 이동
     local playerFrame = _G["PlayerFrame"]
     if playerFrame and playerFrame.ClearAllPoints then
-        if playerFrame.SetScale then pcall(playerFrame.SetScale, playerFrame, 0.76) end
+        if playerFrame.SetScale then pcall(playerFrame.SetScale, playerFrame, 0.78) end
         if playerFrame.SetUserPlaced then pcall(playerFrame.SetUserPlaced, playerFrame, true) end
         pcall(playerFrame.ClearAllPoints, playerFrame)
-        pcall(playerFrame.SetPoint, playerFrame, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 430)
+        pcall(playerFrame.SetPoint, playerFrame, "LEFT", UIParent, "LEFT", 4, -50)
     end
 
     local targetFrame = _G["TargetFrame"]
     if targetFrame and targetFrame.ClearAllPoints then
-        if targetFrame.SetScale then pcall(targetFrame.SetScale, targetFrame, 0.76) end
+        if targetFrame.SetScale then pcall(targetFrame.SetScale, targetFrame, 0.78) end
         if targetFrame.SetUserPlaced then pcall(targetFrame.SetUserPlaced, targetFrame, true) end
         pcall(targetFrame.ClearAllPoints, targetFrame)
-        pcall(targetFrame.SetPoint, targetFrame, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -8, 430)
+        pcall(targetFrame.SetPoint, targetFrame, "RIGHT", UIParent, "RIGHT", -4, -50)
     end
+
+    pcall(UpdateDruidManaBar)
 
     -- 채팅창: 폴스타 가이드 바로 아래에 폴스타와 동일한 가로 폭으로 배치
     local chat1 = _G["ChatFrame1"]
@@ -1064,6 +1158,8 @@ local function ApplyDefaultBarVisibility()
         "MainStatusTrackingBarContainer",
         "MultiBarBottomLeft",
         "MultiBarBottomRight",
+        "MultiBarRight",
+        "MultiBarLeft",
         "StanceBar",
         "StanceBarFrame",
         "MicroButtonAndBagsBar",
@@ -1081,6 +1177,10 @@ local function ApplyDefaultBarVisibility()
     for i = 1, 12 do
         local ab = _G["ActionButton" .. i]
         if ab and ab.SetAlpha then pcall(ab.SetAlpha, ab, barAlpha) end
+        local rb = _G["MultiBarRightButton" .. i]
+        if rb and rb.SetAlpha then pcall(rb.SetAlpha, rb, barAlpha) end
+        local lb = _G["MultiBarLeftButton" .. i]
+        if lb and lb.SetAlpha then pcall(lb.SetAlpha, lb, barAlpha) end
     end
     for i = 1, 6 do
         local sb = _G["StanceButton" .. i]
@@ -2235,6 +2335,8 @@ events:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
 events:RegisterEvent("UPDATE_OVERRIDE_ACTIONBAR")
 events:RegisterEvent("UPDATE_VEHICLE_ACTIONBAR")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("UNIT_POWER_UPDATE")
+events:RegisterEvent("UNIT_MAXPOWER")
 
 local function EnsureGamepadEnabled()
     if C_CVar and C_CVar.SetCVar then
