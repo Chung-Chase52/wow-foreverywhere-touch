@@ -215,8 +215,82 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    private var mouseBackHeld = false
+    private var mouseForwardHeld = false
+
+    private fun handleExternalMouseSideButtons(ev: MotionEvent?): Boolean {
+        if (ev == null || !PluviaApp.keepAlive) return false
+        val xs = PluviaApp.xServerView?.getxServer() ?: return false
+        if (!ev.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return false
+
+        val action = ev.actionMasked
+        val actionBtn = ev.actionButton
+        val btnState = ev.buttonState
+
+        if (action == MotionEvent.ACTION_BUTTON_PRESS) {
+            if (actionBtn == MotionEvent.BUTTON_BACK) {
+                mouseBackHeld = true
+                xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                return true
+            } else if (actionBtn == MotionEvent.BUTTON_FORWARD) {
+                mouseForwardHeld = true
+                xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                return true
+            }
+        } else if (action == MotionEvent.ACTION_BUTTON_RELEASE) {
+            if (actionBtn == MotionEvent.BUTTON_BACK) {
+                mouseBackHeld = false
+                xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                return true
+            } else if (actionBtn == MotionEvent.BUTTON_FORWARD) {
+                mouseForwardHeld = false
+                xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                return true
+            }
+        } else if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_MOVE) {
+            val backNow = (btnState and MotionEvent.BUTTON_BACK) != 0
+            val fwdNow = (btnState and MotionEvent.BUTTON_FORWARD) != 0
+            var consumed = false
+            if (backNow != mouseBackHeld) {
+                mouseBackHeld = backNow
+                if (backNow) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                else xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                consumed = true
+            }
+            if (fwdNow != mouseForwardHeld) {
+                mouseForwardHeld = fwdNow
+                if (fwdNow) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                else xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                consumed = true
+            }
+            if (consumed || (action == MotionEvent.ACTION_DOWN && (btnState == MotionEvent.BUTTON_BACK || btnState == MotionEvent.BUTTON_FORWARD))) {
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (handleExternalMouseSideButtons(ev)) return true
+        return super.dispatchTouchEvent(ev)
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (PluviaApp.keepAlive && event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            val xs = PluviaApp.xServerView?.getxServer()
+            if (xs != null) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_DOWN) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                    else if (event.action == KeyEvent.ACTION_UP) xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                    return true
+                } else if (event.keyCode == KeyEvent.KEYCODE_FORWARD) {
+                    if (event.action == KeyEvent.ACTION_DOWN) xs.injectKeyPress(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                    else if (event.action == KeyEvent.ACTION_UP) xs.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                    return true
+                }
+            }
+        }
         var eventDispatched = PluviaApp.events.emit(AndroidEvent.KeyEvent(event)) { keyEvent ->
             keyEvent.any { it }
         } == true
@@ -242,6 +316,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
+        if (handleExternalMouseSideButtons(ev)) return true
         val eventDispatched = PluviaApp.events.emit(AndroidEvent.MotionEvent(ev)) { event ->
             event.any { it }
         } == true
