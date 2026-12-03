@@ -718,7 +718,7 @@ private fun CameraTouchLayer(
                 var pinchAccum = 0f
 
                 val longPressJob = scope.launch {
-                    delay(350L)
+                    delay(450L)
                     if (!dragging && !leftDragging && twoFingerMode == TwoFingerMode.NONE && !hadTwoFinger) {
                         longPressArmed = true
                         hadLongPress = true
@@ -825,18 +825,6 @@ private fun CameraTouchLayer(
                         }
 
                         val pos = change.position
-                        if (longPressArmed) {
-                            val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
-                            if (moved >= dragSlopPx) {
-                                longPressArmed = false
-                                leftDragging = true
-                                controller.beginLeftDrag(startPos.x, startPos.y, viewW, viewH)
-                                controller.moveLeftDrag(pos.x, pos.y, viewW, viewH)
-                            }
-                            lastPos = pos
-                            change.consume()
-                            continue
-                        }
                         if (leftDragging) {
                             controller.moveLeftDrag(pos.x, pos.y, viewW, viewH)
                             lastPos = pos
@@ -848,6 +836,8 @@ private fun CameraTouchLayer(
                             val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
                             if (moved >= dragSlopPx) {
                                 longPressJob.cancel()
+                                longPressArmed = false
+                                hadLongPress = false
                                 if (forceLeftDrag) {
                                     leftDragging = true
                                     controller.beginLeftDrag(startPos.x, startPos.y, viewW, viewH)
