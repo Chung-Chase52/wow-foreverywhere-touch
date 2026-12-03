@@ -99,9 +99,16 @@ class GenshinTouchController(
     fun beginCameraDrag(px: Float, py: Float, viewW: Float, viewH: Float) {
         val xServer = xServerProvider() ?: return
         if (cameraDragging) return
-        val pt = toXServerPoint(xServer, px, py, viewW, viewH)
-        if (pt != null) {
-            xServer.injectPointerMove(pt.first, pt.second)
+        // 세로 모드 등에서 채팅창 투명 영역·타겟 바·UI 위에서 드래그를 시작해도 커서만 움직이지 않도록
+        // 우클릭 기준점을 항상 UI가 없는 3D 화면 중앙(50%, 50%)으로 이동한 뒤 카메라 회전을 시작한다.
+        val screenInfo = xServer.screenInfo
+        if (screenInfo != null && screenInfo.width > 0 && screenInfo.height > 0) {
+            xServer.injectPointerMove(screenInfo.width / 2, screenInfo.height / 2)
+        } else {
+            val pt = toXServerPoint(xServer, px, py, viewW, viewH)
+            if (pt != null) {
+                xServer.injectPointerMove(pt.first, pt.second)
+            }
         }
         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT)
         cameraDragging = true
