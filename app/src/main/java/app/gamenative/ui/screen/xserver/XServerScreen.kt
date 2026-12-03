@@ -1528,7 +1528,22 @@ fun XServerScreen(
             }
         } else {
             var handled = false
-            if (isGamepad) {
+            // 외부 마우스(scrcpy/USB/BT) 측면 버튼이 KeyEvent(KEYCODE_BACK/FORWARD)로 들어오는 경우 직접 매핑
+            if (it.event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+                !showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode
+            ) {
+                val xs = xServerView?.getxServer()
+                if (it.event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (it.event.action == KeyEvent.ACTION_DOWN) xs?.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                    else if (it.event.action == KeyEvent.ACTION_UP) xs?.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                    handled = true
+                } else if (it.event.keyCode == KeyEvent.KEYCODE_FORWARD) {
+                    if (it.event.action == KeyEvent.ACTION_DOWN) xs?.injectKeyPress(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                    else if (it.event.action == KeyEvent.ACTION_UP) xs?.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                    handled = true
+                }
+            }
+            if (!handled && isGamepad) {
                 val winHandler = xServerView!!.getxServer().winHandler
                 if (it.event.action == KeyEvent.ACTION_DOWN && it.event.repeatCount == 0 &&
                     ControllerManager.getInstance().noteGamepadButton(it.event.device.id)
@@ -1584,7 +1599,32 @@ fun XServerScreen(
             false
         } else {
             var handled = false
-            if (isGamepad && it.event != null) {
+            // 포인터 비캡처 상태에서도 외부 마우스 측면 버튼(BUTTON_BACK/FORWARD)을 즉시 원버튼(F7)/자동달리기(NumLock)로 전달
+            val mouseEv = it.event
+            if (mouseEv != null && mouseEv.isFromSource(InputDevice.SOURCE_MOUSE) &&
+                !showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode
+            ) {
+                val btn = mouseEv.actionButton
+                val xs = xServerView?.getxServer()
+                if (mouseEv.action == MotionEvent.ACTION_BUTTON_PRESS) {
+                    if (btn == MotionEvent.BUTTON_BACK) {
+                        xs?.injectKeyPress(com.winlator.xserver.XKeycode.KEY_F7)
+                        handled = true
+                    } else if (btn == MotionEvent.BUTTON_FORWARD) {
+                        xs?.injectKeyPress(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                        handled = true
+                    }
+                } else if (mouseEv.action == MotionEvent.ACTION_BUTTON_RELEASE) {
+                    if (btn == MotionEvent.BUTTON_BACK) {
+                        xs?.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_F7)
+                        handled = true
+                    } else if (btn == MotionEvent.BUTTON_FORWARD) {
+                        xs?.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_NUM_LOCK)
+                        handled = true
+                    }
+                }
+            }
+            if (!handled && isGamepad && it.event != null) {
                 val winHandler = xServerView!!.getxServer().winHandler
                 ControllerManager.getInstance().noteGamepadActivity(it.event)
                 val assignedSlot = ControllerManager.getInstance().getSlotForDevice(it.event.device.id)
