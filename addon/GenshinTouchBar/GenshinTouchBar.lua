@@ -767,6 +767,8 @@ local function EnsurePortraitBottomDock()
     dock:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -4, 4)
     dock:SetFrameStrata("HIGH")
     dock:SetFrameLevel(30)
+    -- 도크 배경·버튼 사이 틈새 클릭이 아래 숨겨진 블리자드 바(지도/퀘스트 마이크로 버튼 등)로 통과되지 않도록 차단
+    dock:EnableMouse(true)
 
     local dockBg = dock:CreateTexture(nil, "BACKGROUND")
     dockBg:SetAllPoints(dock)
