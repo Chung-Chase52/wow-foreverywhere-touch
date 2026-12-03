@@ -494,6 +494,8 @@ _G.BuffFrame = MakeFrame("Frame", "BuffFrame", _G.UIParent)
 _G.PlayerFrame = MakeFrame("Frame", "PlayerFrame", _G.UIParent)
 _G.TargetFrame = MakeFrame("Frame", "TargetFrame", _G.UIParent)
 _G.ChatFrame1 = MakeFrame("Frame", "ChatFrame1", _G.UIParent)
+_G.ToggleWorldMap = function() _G.WorldMapFrame:Show() end
+_G.GetBindingKey = function(action) if action == "TOGGLEWORLDMAP" then return "M" end end
 local savedLandscapeMain = GenshinTouchBarDB.mainSize
 eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
 assert_eq(cvarStore["uiScale"], "0.64", "Portrait mode should apply portrait uiScale on login")
@@ -510,16 +512,22 @@ _G.hooksecurefunc(_G.WorldMapFrame, "SetScale", function(self)
     self._scale = _G.OpenMapDB.worldmap.windowScale -- OpenMap Window.lua Hold() -> Apply()
 end)
 _G.GetMouseFocus = function() return _G.PlayerFrame end
-local printed = {}
-local realPrint = print
-_G.print = function(...) table.insert(printed, table.concat({ ... }, " ")) end
-_G.WorldMapFrame:Show()
-_G.print = realPrint
-local diagLine = false
-for _, l in ipairs(printed) do
-    if l:find("MapOpen focus=PlayerFrame", 1, true) then diagLine = true end
+local function CaptureMapOpen(openFn)
+    local printed, queued = {}, {}
+    local realPrint, realTimer = print, _G.C_Timer
+    _G.print = function(...) table.insert(printed, table.concat({ ... }, " ")) end
+    _G.C_Timer = { NewTicker = realTimer.NewTicker, After = function(_, fn) table.insert(queued, fn) end }
+    openFn()
+    for _, fn in ipairs(queued) do fn() end -- next frame: after hooksecurefunc post-hooks ran
+    _G.print, _G.C_Timer = realPrint, realTimer
+    return table.concat(printed, "\n")
 end
-assert_true(diagLine, "Portrait map open must log the frame under the mouse for diagnosis")
+local directLog = CaptureMapOpen(function() _G.WorldMapFrame:Show() end)
+assert_true(directLog:find("via=no Lua opener", 1, true), "Direct map Show must be logged as having no Lua opener")
+assert_true(directLog:find("keys=M,nil focus=PlayerFrame", 1, true), "Map open must log map keybinding and the frame under the mouse")
+_G.WorldMapFrame:Hide()
+local toggleLog = CaptureMapOpen(function() _G.ToggleWorldMap() end)
+assert_true(toggleLog:find("via=ToggleWorldMap <- ", 1, true), "Map opened via ToggleWorldMap must be attributed to it")
 local om = _G.OpenMapDB.worldmap
 assert_true(om.windowScale < 1, "Portrait must shrink the map through OpenMapDB.worldmap.windowScale")
 assert_eq(_G.WorldMapFrame._scale, om.windowScale, "Map scale must stay shrunk after OpenMap re-applies its setting")
@@ -537,4 +545,4 @@ assert_eq(om.windowScale, 1, "Landscape mode must restore the user's OpenMap map
 assert_eq(om.window[1], "TOPLEFT", "Landscape mode must restore the user's OpenMap map position")
 assert_eq(GenshinTouchBarDB.portraitOpenMapBackup, nil, "OpenMap backup must be cleared after restore")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (20/20).")
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (21/21).")

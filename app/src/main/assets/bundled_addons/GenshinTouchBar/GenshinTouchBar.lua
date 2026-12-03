@@ -657,14 +657,44 @@ end
 local worldMapSyncHooked = false
 
 -- 진단(임시): 세로 모드에서 화면 탭 중 지도가 의도치 않게 열리는 원인 추적용.
--- 지도가 열릴 때 마우스 아래 프레임과 호출 스택을 채팅창에 남긴다. 원인 확인 후 제거한다.
+-- 지도가 열릴 때 어떤 API로 열렸는지, 지도 단축키, 마우스 아래 프레임을 채팅창에 남긴다. 원인 확인 후 제거한다.
+-- (v1.4.55 진단: 스택이 전부 [C]로 나와 Lua 애드온 호출이 아닌 것으로 보여 키 입력/엔진 경로를 추가로 확인)
 local mapOpenDiagHooked = false
+local mapOpenVia = nil
 local function HookMapOpenDiagnostics()
     local wm = _G["WorldMapFrame"]
     if mapOpenDiagHooked or not wm or not wm.HookScript then return end
     mapOpenDiagHooked = true
+    local function FirstLuaCaller()
+        local stack = (debugstack and debugstack(3, 6, 0)) or ""
+        for line in string.gmatch(stack, "[^\n]+") do
+            if not line:find("^%[C%]") then return line end
+        end
+        return "[C]"
+    end
+    local function Now() return (GetTime and GetTime()) or 0 end
+    -- hooksecurefunc는 원 함수가 끝난 뒤 호출되므로 OnShow보다 늦다: 같은 프레임(GetTime 동일)의 기록만 사용.
+    -- 안쪽(ShowUIPanel)이 먼저 끝나므로 마지막 기록이 가장 바깥 호출이다.
+    local function Record(text)
+        mapOpenVia = { text = text, t = Now() }
+    end
+    if hooksecurefunc then
+        for _, fnName in ipairs({ "ToggleWorldMap", "OpenWorldMap" }) do
+            if _G[fnName] then
+                pcall(hooksecurefunc, fnName, function()
+                    Record(fnName .. " <- " .. FirstLuaCaller())
+                end)
+            end
+        end
+        if _G["ShowUIPanel"] then
+            pcall(hooksecurefunc, "ShowUIPanel", function(frame)
+                if frame == wm then Record("ShowUIPanel <- " .. FirstLuaCaller()) end
+            end)
+        end
+    end
     wm:HookScript("OnShow", function()
         if not IsPortraitMode() then return end
+        local openedAt = Now()
         local focus
         if GetMouseFoci then
             local foci = GetMouseFoci()
@@ -672,17 +702,26 @@ local function HookMapOpenDiagnostics()
         elseif GetMouseFocus then
             focus = GetMouseFocus()
         end
-        local function NameOf(f)
-            if not f then return "nil" end
-            local n = f.GetName and f:GetName()
-            return n or tostring(f)
+        local chain = {}
+        local f = focus
+        while f and #chain < 3 do
+            chain[#chain + 1] = (f.GetDebugName and f:GetDebugName()) or (f.GetName and f:GetName())
+                or ((f.GetObjectType and f:GetObjectType() or "?") .. "#noname")
+            f = f.GetParent and f:GetParent()
         end
-        local parent = focus and focus.GetParent and focus:GetParent()
-        print(string.format("|cff38bdf8[GenshinTouchBar]|r MapOpen focus=%s parent=%s", NameOf(focus), NameOf(parent)))
-        local stack = (debugstack and debugstack(2, 5, 0)) or ""
-        for line in string.gmatch(stack, "[^\n]+") do
-            print("  " .. line)
+        local keys = "-"
+        if GetBindingKey then
+            local k1, k2 = GetBindingKey("TOGGLEWORLDMAP")
+            keys = tostring(k1) .. "," .. tostring(k2)
         end
+        local focusText = #chain > 0 and table.concat(chain, " < ") or "nil"
+        local function Report()
+            local via = (mapOpenVia and mapOpenVia.t == openedAt) and mapOpenVia.text or "no Lua opener"
+            mapOpenVia = nil
+            print("|cff38bdf8[GTB]|r MapOpen via=" .. via)
+            print("|cff38bdf8[GTB]|r keys=" .. keys .. " focus=" .. focusText)
+        end
+        if C_Timer and C_Timer.After then C_Timer.After(0, Report) else Report() end
     end)
 end
 
