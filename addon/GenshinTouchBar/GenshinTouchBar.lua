@@ -512,7 +512,7 @@ local function ApplyQuestAndPolestarLayout()
         end
         polestar:ClearAllPoints()
         if IsPortraitMode() then
-            polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -54)
+            polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -76)
         else
             polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 12, -14)
         end
@@ -582,32 +582,32 @@ end
 
 local function EnsurePortraitBottomDock()
     if portraitDockFrame then return portraitDockFrame end
-    local dock = CreateFrame("Frame", "GenshinPortraitDock", UIParent, "BackdropTemplate")
-    dock:SetHeight(44)
+    local dock = CreateFrame("Frame", "GenshinPortraitDock", UIParent)
+    dock:SetHeight(46)
     dock:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 4)
     dock:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -4, 4)
-    dock:SetFrameStrata("MEDIUM")
-    dock:SetFrameLevel(25)
-    if dock.SetBackdrop then
-        dock:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-        if dock.SetBackdropColor then dock:SetBackdropColor(0.05, 0.07, 0.12, 0.88) end
-        if dock.SetBackdropBorderColor then dock:SetBackdropBorderColor(0.82, 0.68, 0.34, 0.65) end
-    end
+    dock:SetFrameStrata("HIGH")
+    dock:SetFrameLevel(30)
+
+    local dockBg = dock:CreateTexture(nil, "BACKGROUND")
+    dockBg:SetAllPoints(dock)
+    dockBg:SetColorTexture(0.05, 0.08, 0.14, 0.92)
+
+    local topLine = dock:CreateTexture(nil, "BORDER")
+    topLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0)
+    topLine:SetPoint("BOTTOMRIGHT", dock, "TOPRIGHT", 0, -2)
+    topLine:SetColorTexture(0.85, 0.70, 0.35, 0.85)
 
     -- 좌측: 변신 / 태세 4칸 (드루이드 곰·물개·표범·치타 등 원탭 전환)
     for i = 1, 4 do
         local fb = CreateFrame("Button", "GenshinPortraitFormBtn" .. i, dock, "SecureActionButtonTemplate")
-        fb:SetSize(34, 34)
-        fb:SetPoint("LEFT", dock, "LEFT", 8 + (i - 1) * 40, 0)
-        fb:RegisterForClicks("AnyUp", "AnyDown")
+        fb:SetSize(36, 36)
+        fb:SetPoint("LEFT", dock, "LEFT", 8 + (i - 1) * 42, 0)
+        fb:RegisterForClicks("AnyDown", "AnyUp")
 
         local bg = fb:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(fb)
-        bg:SetColorTexture(0.12, 0.15, 0.22, 0.9)
+        bg:SetColorTexture(0.12, 0.16, 0.24, 0.95)
 
         local tex = fb:CreateTexture(nil, "ARTWORK")
         tex:SetPoint("TOPLEFT", fb, "TOPLEFT", 2, -2)
@@ -635,8 +635,8 @@ local function EnsurePortraitBottomDock()
     }
     for idx, item in ipairs(sysButtons) do
         local sb = CreateFrame("Button", "GenshinPortraitSysBtn" .. idx, dock, "UIPanelButtonTemplate")
-        sb:SetSize(46, 30)
-        sb:SetPoint("RIGHT", dock, "RIGHT", -8 - (idx - 1) * 50, 0)
+        sb:SetSize(52, 32)
+        sb:SetPoint("RIGHT", dock, "RIGHT", -8 - (idx - 1) * 56, 0)
         sb:SetText(item.label)
         sb:SetScript("OnClick", item.fn)
     end
@@ -655,17 +655,17 @@ local function ApplyPortraitHudLayout()
     end
     if InCombatLockdown() then return end
 
-    EnsurePortraitBottomDock()
-    UpdatePortraitBottomDock()
+    pcall(EnsurePortraitBottomDock)
+    pcall(UpdatePortraitBottomDock)
 
     local minimap = _G["MinimapCluster"]
     if minimap and minimap.ClearAllPoints then
         if minimap.SetScale then pcall(minimap.SetScale, minimap, 0.72) end
         pcall(minimap.ClearAllPoints, minimap)
-        pcall(minimap.SetPoint, minimap, "TOPRIGHT", UIParent, "TOPRIGHT", -4, -50)
+        pcall(minimap.SetPoint, minimap, "TOPRIGHT", UIParent, "TOPRIGHT", -4, -76)
     end
 
-    PositionPortraitBuffs()
+    pcall(PositionPortraitBuffs)
     if not buffAnchorHooked and hooksecurefunc and _G["BuffFrame_UpdateAllBuffAnchors"] then
         buffAnchorHooked = true
         hooksecurefunc("BuffFrame_UpdateAllBuffAnchors", PositionPortraitBuffs)
@@ -675,7 +675,7 @@ local function ApplyPortraitHudLayout()
     if navArrow and navArrow.ClearAllPoints then
         if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, 0.72) end
         pcall(navArrow.ClearAllPoints, navArrow)
-        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -60)
+        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -82)
     end
 
     local playerFrame = _G["PlayerFrame"]
@@ -683,7 +683,7 @@ local function ApplyPortraitHudLayout()
         if playerFrame.SetScale then pcall(playerFrame.SetScale, playerFrame, 0.76) end
         if playerFrame.SetUserPlaced then pcall(playerFrame.SetUserPlaced, playerFrame, true) end
         pcall(playerFrame.ClearAllPoints, playerFrame)
-        pcall(playerFrame.SetPoint, playerFrame, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 360)
+        pcall(playerFrame.SetPoint, playerFrame, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 490)
     end
 
     local targetFrame = _G["TargetFrame"]
@@ -691,15 +691,15 @@ local function ApplyPortraitHudLayout()
         if targetFrame.SetScale then pcall(targetFrame.SetScale, targetFrame, 0.76) end
         if targetFrame.SetUserPlaced then pcall(targetFrame.SetUserPlaced, targetFrame, true) end
         pcall(targetFrame.ClearAllPoints, targetFrame)
-        pcall(targetFrame.SetPoint, targetFrame, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -8, 360)
+        pcall(targetFrame.SetPoint, targetFrame, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -8, 490)
     end
 
     local chat1 = _G["ChatFrame1"]
     if chat1 and chat1.ClearAllPoints then
         if chat1.SetUserPlaced then pcall(chat1.SetUserPlaced, chat1, true) end
-        if chat1.SetSize then pcall(chat1.SetSize, chat1, 320, 76) end
+        if chat1.SetSize then pcall(chat1.SetSize, chat1, 310, 66) end
         pcall(chat1.ClearAllPoints, chat1)
-        pcall(chat1.SetPoint, chat1, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 250)
+        pcall(chat1.SetPoint, chat1, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 295)
     end
 end
 
@@ -737,12 +737,34 @@ local function ApplyDefaultBarVisibility()
     for _, barName in ipairs({
         "MainMenuBar",
         "MainMenuBarArtFrame",
+        "MainMenuBarArtFrameBackground",
+        "MainMenuExpBar",
+        "ReputationWatchBar",
+        "StatusTrackingBarManager",
+        "MainStatusTrackingBarContainer",
         "MultiBarBottomLeft",
         "MultiBarBottomRight",
+        "StanceBar",
         "StanceBarFrame",
+        "MicroButtonAndBagsBar",
+        "MainMenuBarBackpackButton",
+        "CharacterBag0Slot",
+        "CharacterBag1Slot",
+        "CharacterBag2Slot",
+        "CharacterBag3Slot",
+        "KeyRingButton",
+        "QuickJoinToastButton",
     }) do
         local bar = _G[barName]
         if bar and bar.SetAlpha then pcall(bar.SetAlpha, bar, barAlpha) end
+    end
+    for i = 1, 12 do
+        local ab = _G["ActionButton" .. i]
+        if ab and ab.SetAlpha then pcall(ab.SetAlpha, ab, barAlpha) end
+    end
+    for i = 1, 6 do
+        local sb = _G["StanceButton" .. i]
+        if sb and sb.SetAlpha then pcall(sb.SetAlpha, sb, barAlpha) end
     end
 end
 
@@ -1068,9 +1090,11 @@ local function OpenSkillPicker()
         saveCloseBtn:SetSize(140, 28)
         saveCloseBtn:SetPoint("BOTTOMLEFT", pf, "BOTTOMLEFT", 16, 12)
         saveCloseBtn:SetText("적용·저장 (/reload)")
-        saveCloseBtn:RegisterForClicks("AnyUp")
+        saveCloseBtn:RegisterForClicks("AnyDown", "AnyUp")
         saveCloseBtn:SetAttribute("type", "macro")
+        saveCloseBtn:SetAttribute("type1", "macro")
         saveCloseBtn:SetAttribute("macrotext", "/reload")
+        saveCloseBtn:SetAttribute("macrotext1", "/reload")
         saveCloseBtn:SetScript("PreClick", function()
             ApplyGameplayAndGraphicsCVars()
             UpdateNormalizedSync()
@@ -1421,9 +1445,11 @@ local function OpenOneButtonConfig()
         applyBtn:SetSize(164, 32)
         applyBtn:SetPoint("BOTTOMLEFT", of, "BOTTOMLEFT", 18, 16)
         applyBtn:SetText("적용·저장 (/reload)")
-        applyBtn:RegisterForClicks("AnyUp")
+        applyBtn:RegisterForClicks("AnyDown", "AnyUp")
         applyBtn:SetAttribute("type", "macro")
+        applyBtn:SetAttribute("type1", "macro")
         applyBtn:SetAttribute("macrotext", "/reload")
+        applyBtn:SetAttribute("macrotext1", "/reload")
         applyBtn:SetScript("PreClick", function()
             if db then
                 db.feralExecPct = of.execPct
@@ -1638,9 +1664,11 @@ local function ToggleConfigFrame()
         saveSyncBtn:SetSize(112, 28)
         saveSyncBtn:SetPoint("BOTTOM", f, "BOTTOM", 10, 14)
         saveSyncBtn:SetText("적용·저장")
-        saveSyncBtn:RegisterForClicks("AnyUp")
+        saveSyncBtn:RegisterForClicks("AnyDown", "AnyUp")
         saveSyncBtn:SetAttribute("type", "macro")
+        saveSyncBtn:SetAttribute("type1", "macro")
         saveSyncBtn:SetAttribute("macrotext", "/reload")
+        saveSyncBtn:SetAttribute("macrotext1", "/reload")
         saveSyncBtn:SetScript("PreClick", function()
             SetUnlocked(false)
             ApplyGameplayAndGraphicsCVars()
