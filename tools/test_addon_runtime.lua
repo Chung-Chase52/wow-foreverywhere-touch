@@ -337,6 +337,8 @@ eventFrame._scripts.OnEvent(eventFrame, "ADDON_LOADED", "GenshinTouchBar")
 eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
 
 assert_eq(reloadCount, 0, "ReloadUI must NOT be called during login/init")
+assert_eq(cvarStore["GamePadCursorAutoEnable"], "0", "GamePadCursorAutoEnable must be 0 so opening map does not stop autorun")
+assert_eq(cvarStore["GamePadCursorCentering"], "0", "GamePadCursorCentering must be 0")
 assert_eq(#protectedViolations, 0, "MainMenuBar must NOT be tainted")
 assert_true(questieHideCalls >= 1, "QuestieTracker:Hide() should have been called")
 assert_eq(_G.Questie.db.profile.trackerEnabled, false, "Questie trackerEnabled should be false")
