@@ -622,6 +622,9 @@ UpdatePortraitBottomDock = function()
         portraitDockFrame:Hide()
         return
     end
+    -- PC 모드에서는 상단 터치 보조바가 숨겨지므로 도크 높이를 딱 맞게(132px) 줄여 빈 여백 제거,
+    -- 모바일 터치 모드에서는 상단 보조바 도킹 공간 포함 160px 유지
+    portraitDockFrame:SetHeight(pcMode and 132 or 160)
     portraitDockFrame:Show()
 
     -- 1) 변신 / 태세 4칸 동기화 (WoW 1.60 C_Spell.GetSpellInfo + 구버전 GetSpellInfo + StanceButton 폴백)
@@ -757,9 +760,9 @@ end
 
 local function EnsurePortraitBottomDock()
     if portraitDockFrame then return portraitDockFrame end
-    -- 통합 세로 하단 도크 (아래→위): 스킬 1줄(4~42) + 스킬 2줄(44~82) + 변신/메뉴 줄(86~118) + 보조버튼 도킹 슬롯(120~148)
+    -- 통합 세로 하단 도크 (아래→위): 스킬 1줄(4~46) + 스킬 2줄(49~91) + 변신/메뉴 줄(95~127) + [터치모드 전용 보조바 슬롯(130~158)]
     local dock = CreateFrame("Frame", "GenshinPortraitDock", UIParent)
-    dock:SetHeight(150)
+    dock:SetHeight(pcMode and 132 or 160)
     dock:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 4)
     dock:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -4, 4)
     dock:SetFrameStrata("HIGH")
@@ -774,17 +777,17 @@ local function EnsurePortraitBottomDock()
     topLine:SetPoint("BOTTOMRIGHT", dock, "TOPRIGHT", 0, -2)
     topLine:SetColorTexture(0.85, 0.70, 0.35, 0.85)
 
-    -- 하단 2줄 커스텀 스킬바 (각 12칸, 38x38, 우측 4개 보조버튼과 동일한 크기)
-    -- 1~12: 메인 액션바(변신 폼 자동 연동, 맨 아래 y=4), 13~24: 하단 좌측바(61~72, y=44)
-    local btnSize = 38
-    local gap = 4
+    -- 하단 2줄 커스텀 스킬바 (각 12칸, 42x42로 세로 폭 꽉 차게 확대)
+    -- 1~12: 메인 액션바(드루이드 변신 폼 자동 연동, 맨 아래 y=4), 13~24: 하단 좌측바(61~72, y=49)
+    local btnSize = 42
+    local gap = 3
     local rowWidth = 12 * btnSize + 11 * gap
     local startX = -rowWidth / 2 + btnSize / 2
     for idx = 1, 24 do
         local isRow2 = idx > 12
         local col = isRow2 and (idx - 12) or idx
         local xOff = startX + (col - 1) * (btnSize + gap)
-        local yOff = isRow2 and 44 or 4
+        local yOff = isRow2 and 49 or 4
 
         local ab = CreateFrame("Button", "GenshinPortraitActionBtn" .. idx, dock, "SecureActionButtonTemplate")
         ab:SetSize(btnSize, btnSize)
@@ -872,11 +875,11 @@ local function EnsurePortraitBottomDock()
         portraitActionButtons[idx] = ab
     end
 
-    -- 스킬바 바로 위(y=86): 좌측 변신/태세 4칸 (30x30) + 우측 핵심 메뉴 5칸 (가방·캐릭·스킬·퀘스트·메뉴)
+    -- 스킬바 바로 위(y=95): 좌측 변신/태세 4칸 (32x32) + 우측 핵심 메뉴 5칸 (가방·캐릭·스킬·지도·메뉴)
     for i = 1, 4 do
         local fb = CreateFrame("Button", "GenshinPortraitFormBtn" .. i, dock, "SecureActionButtonTemplate")
-        fb:SetSize(30, 30)
-        fb:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", 8 + (i - 1) * 34, 86)
+        fb:SetSize(32, 32)
+        fb:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", 8 + (i - 1) * 36, 95)
         fb:RegisterForClicks("AnyDown", "AnyUp")
 
         local bg = fb:CreateTexture(nil, "BACKGROUND")
@@ -925,8 +928,8 @@ local function EnsurePortraitBottomDock()
     for idx, item in ipairs(sysButtons) do
         local tmpl = item.secureMacro and "UIPanelButtonTemplate, SecureActionButtonTemplate" or "UIPanelButtonTemplate"
         local sb = CreateFrame("Button", "GenshinPortraitSysBtn" .. idx, dock, tmpl)
-        sb:SetSize(52, 26)
-        sb:SetPoint("BOTTOMRIGHT", dock, "BOTTOMRIGHT", -8 - (idx - 1) * 56, 88)
+        sb:SetSize(52, 28)
+        sb:SetPoint("BOTTOMRIGHT", dock, "BOTTOMRIGHT", -8 - (idx - 1) * 56, 97)
         sb:SetText(item.label)
         if item.secureMacro then
             sb:RegisterForClicks("AnyDown", "AnyUp")
@@ -1167,6 +1170,7 @@ local function SetPcMode(enabled)
         end
     end
     ApplyModeUiScale()
+    if UpdatePortraitBottomDock then UpdatePortraitBottomDock() end
     if configFrame and configFrame:IsShown() and configFrame.RefreshLabels then
         configFrame:RefreshLabels()
     end

@@ -341,7 +341,7 @@ fun GenshinTouchOverlay(
                     .align(Alignment.BottomStart)
                     .padding(
                         start = if (isPortraitScreen) 18.dp else config.joyMarginStartDp.dp,
-                        bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 152f).dp else config.joyMarginBottomDp.dp,
+                        bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 158f).dp else config.joyMarginBottomDp.dp,
                     ),
             )
 
@@ -407,7 +407,7 @@ fun GenshinTouchOverlay(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, bottom = 92.dp),
+                        .padding(start = 8.dp, end = 8.dp, bottom = 98.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -690,11 +690,11 @@ private fun CameraTouchLayer(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val dragSlopPx = with(density) { 10.dp.toPx() }
-    val twoFingerSlopPx = with(density) { 12.dp.toPx() }
+    val doubleTapSlopPx = with(density) { 48.dp.toPx() }
     val pinchStepPx = with(density) { 28.dp.toPx() }
+    var lastTapTimeMs by remember { mutableStateOf(0L) }
+    var lastTapPos by remember { mutableStateOf(Offset.Zero) }
 
     Box(
         modifier = modifier.pointerInput(sensitivity, forceLeftDrag, dragSlopPx) {
@@ -708,23 +708,10 @@ private fun CameraTouchLayer(
                 var lastPos = startPos
                 var dragging = false
                 var leftDragging = false
-                var twoFingerMode = TwoFingerMode.NONE
-                var hadTwoFinger = false
-                var longPressArmed = false
-                var hadLongPress = false
-                var twoFingerStartMid = Offset.Zero
-                var twoFingerStartDist = 0f
+                var pinching = false
+                var hadPinch = false
                 var lastPinchDist = 0f
                 var pinchAccum = 0f
-
-                val longPressJob = scope.launch {
-                    delay(450L)
-                    if (!dragging && !leftDragging && twoFingerMode == TwoFingerMode.NONE && !hadTwoFinger) {
-                        longPressArmed = true
-                        hadLongPress = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                }
 
                 try {
                     while (true) {
@@ -739,62 +726,34 @@ private fun CameraTouchLayer(
                             break
                         }
 
+                        // 두 손가락 핀치: 오직 줌 인/아웃만 처리
                         if (primary != null && primary.pressed && otherCameraPointers.isNotEmpty()) {
-                            longPressJob.cancel()
-                            longPressArmed = false
                             if (dragging) {
                                 controller.endCameraDrag()
                                 dragging = false
                             }
-                            if (leftDragging && twoFingerMode != TwoFingerMode.PAN) {
+                            if (leftDragging) {
                                 controller.endLeftDrag()
                                 leftDragging = false
                             }
-                            hadTwoFinger = true
+                            hadPinch = true
                             val p0 = primary.position
                             val p1 = otherCameraPointers[0].position
-                            val mid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                             val dist = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat()
-
-                            when (twoFingerMode) {
-                                TwoFingerMode.NONE -> {
-                                    twoFingerMode = TwoFingerMode.DECIDING
-                                    twoFingerStartMid = mid
-                                    twoFingerStartDist = dist
-                                    lastPinchDist = dist
-                                    pinchAccum = 0f
+                            if (!pinching) {
+                                pinching = true
+                                lastPinchDist = dist
+                                pinchAccum = 0f
+                            } else {
+                                pinchAccum += (dist - lastPinchDist)
+                                lastPinchDist = dist
+                                while (pinchAccum >= pinchStepPx) {
+                                    controller.injectZoomScroll(zoomIn = true)
+                                    pinchAccum -= pinchStepPx
                                 }
-                                TwoFingerMode.DECIDING -> {
-                                    val distDelta = abs(dist - twoFingerStartDist)
-                                    val midMove = hypot(
-                                        (mid.x - twoFingerStartMid.x).toDouble(),
-                                        (mid.y - twoFingerStartMid.y).toDouble(),
-                                    ).toFloat()
-                                    if (distDelta >= twoFingerSlopPx && distDelta >= midMove * 0.85f) {
-                                        twoFingerMode = TwoFingerMode.PINCH
-                                        lastPinchDist = dist
-                                        pinchAccum = 0f
-                                    } else if (midMove >= twoFingerSlopPx) {
-                                        twoFingerMode = TwoFingerMode.PAN
-                                        leftDragging = true
-                                        controller.beginLeftDrag(twoFingerStartMid.x, twoFingerStartMid.y, viewW, viewH)
-                                        controller.moveLeftDrag(mid.x, mid.y, viewW, viewH)
-                                    }
-                                }
-                                TwoFingerMode.PINCH -> {
-                                    pinchAccum += (dist - lastPinchDist)
-                                    lastPinchDist = dist
-                                    while (pinchAccum >= pinchStepPx) {
-                                        controller.injectZoomScroll(zoomIn = true)
-                                        pinchAccum -= pinchStepPx
-                                    }
-                                    while (pinchAccum <= -pinchStepPx) {
-                                        controller.injectZoomScroll(zoomIn = false)
-                                        pinchAccum += pinchStepPx
-                                    }
-                                }
-                                TwoFingerMode.PAN -> {
-                                    controller.moveLeftDrag(mid.x, mid.y, viewW, viewH)
+                                while (pinchAccum <= -pinchStepPx) {
+                                    controller.injectZoomScroll(zoomIn = false)
+                                    pinchAccum += pinchStepPx
                                 }
                             }
                             primary.consume()
@@ -807,18 +766,13 @@ private fun CameraTouchLayer(
                             change.consume()
                             break
                         }
-                        if (twoFingerMode != TwoFingerMode.NONE) {
-                            if (twoFingerMode == TwoFingerMode.PAN && leftDragging) {
-                                controller.endLeftDrag()
-                                leftDragging = false
-                            }
-                            twoFingerMode = TwoFingerMode.NONE
+                        if (pinching) {
+                            pinching = false
                             lastPos = change.position
                             change.consume()
                             continue
                         }
-                        if (hadTwoFinger) {
-                            // 두 손가락 제스처 종료 후 남은 1손가락으로 카메라가 급회전하지 않도록 대기
+                        if (hadPinch) {
                             lastPos = change.position
                             change.consume()
                             continue
@@ -835,9 +789,6 @@ private fun CameraTouchLayer(
                         if (!dragging) {
                             val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
                             if (moved >= dragSlopPx) {
-                                longPressJob.cancel()
-                                longPressArmed = false
-                                hadLongPress = false
                                 if (forceLeftDrag) {
                                     leftDragging = true
                                     controller.beginLeftDrag(startPos.x, startPos.y, viewW, viewH)
@@ -855,7 +806,6 @@ private fun CameraTouchLayer(
                         change.consume()
                     }
                 } finally {
-                    longPressJob.cancel()
                     if (dragging) {
                         controller.endCameraDrag()
                     }
@@ -864,10 +814,18 @@ private fun CameraTouchLayer(
                     }
                 }
 
-                if (longPressArmed) {
-                    controller.injectRightTap(startPos.x, startPos.y, viewW, viewH)
-                } else if (!dragging && !leftDragging && !hadTwoFinger && !hadLongPress) {
-                    controller.injectLeftTap(startPos.x, startPos.y, viewW, viewH)
+                // 드래그·핀치가 아닌 짧은 탭: 320ms 내 더블탭이면 우클릭(아이템/루팅/NPC), 단일 탭이면 좌클릭
+                if (!dragging && !leftDragging && !hadPinch) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val tapDist = hypot((startPos.x - lastTapPos.x).toDouble(), (startPos.y - lastTapPos.y).toDouble()).toFloat()
+                    if (now - lastTapTimeMs <= 320L && tapDist <= doubleTapSlopPx) {
+                        lastTapTimeMs = 0L
+                        controller.injectRightTap(startPos.x, startPos.y, viewW, viewH)
+                    } else {
+                        lastTapTimeMs = now
+                        lastTapPos = startPos
+                        controller.injectLeftTap(startPos.x, startPos.y, viewW, viewH)
+                    }
                 }
             }
         },
