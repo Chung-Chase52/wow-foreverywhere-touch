@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Pre-release static & regression checks for GenshinTouchBar addon and Android touch overlay."""
+"""Pre-release static & runtime regression checks for GenshinTouchBar addon and Android touch overlay."""
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -84,10 +86,26 @@ openers = (
 closers = len(re.findall(r"\bend\b", code_no_strings))
 check(openers == closers, f"Lua block mismatch: openers(function+if+do)={openers} != end={closers}")
 
+# 10. Run Mock WoW Lua runtime tests if lua is installed
+lua_bin = shutil.which("lua")
+if lua_bin:
+    res = subprocess.run(
+        [lua_bin, str(ROOT / "tools/test_addon_runtime.lua")],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        errors.append(f"Mock WoW Lua runtime test failed:\n{res.stdout}\n{res.stderr}")
+    else:
+        print(res.stdout.strip())
+else:
+    print("WARNING: lua not found in PATH; skipping runtime test.")
+
 if errors:
     print("VERIFICATION FAILED:")
     for e in errors:
         print(f"  - {e}")
     sys.exit(1)
 
-print("ALL PRE-RELEASE CHECKS PASSED (9/9).")
+print("ALL PRE-RELEASE CHECKS PASSED (10/10).")

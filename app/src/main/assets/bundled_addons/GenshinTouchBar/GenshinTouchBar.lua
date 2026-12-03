@@ -995,6 +995,7 @@ local function ToggleConfigFrame()
         end)
 
         f.RefreshLabels = RefreshLabels
+        f:Hide()
         configFrame = f
     end
 

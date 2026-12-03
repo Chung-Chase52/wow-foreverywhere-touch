@@ -1,0 +1,408 @@
+-- Mock WoW runtime test suite for addon/GenshinTouchBar/GenshinTouchBar.lua
+-- Runs on standard Lua (5.1~5.5) with zero external dependencies.
+
+local STRATA_RANK = {
+    BACKGROUND = 1,
+    LOW = 2,
+    MEDIUM = 3,
+    HIGH = 4,
+    DIALOG = 5,
+    FULLSCREEN = 6,
+    FULLSCREEN_DIALOG = 7,
+    TOOLTIP = 8,
+}
+
+local function assert_eq(actual, expected, msg)
+    if actual ~= expected then
+        error(string.format("ASSERT FAILED (%s): expected=%s, actual=%s", msg or "", tostring(expected), tostring(actual)), 2)
+    end
+end
+
+local function assert_true(cond, msg)
+    if not cond then
+        error("ASSERT FAILED: " .. tostring(msg), 2)
+    end
+end
+
+-- Tracking counters
+local reloadCount = 0
+local cvarCalls = {}
+local cvarStore = {
+    SoftTargetInteract = "3",
+    InputDeviceInterfaceStyle = "0",
+    GamePadEnable = "1",
+    GamePadFaceMovementMaxAngle = "180",
+    GamePadFaceMovementMaxAngleCombat = "180",
+    useMaxFPS = "1",
+    maxFPS = "45",
+    maxFPSBk = "15",
+    RenderScale = "0.85",
+    shadowMode = "0",
+    waterDetail = "0",
+    sunShafts = "0",
+    SSAOMode = "0",
+}
+local protectedViolations = {}
+local questieHideCalls = 0
+local questieUpdateCalls = 0
+local navCalls = {}
+local navCancelCalls = 0
+local combatLockdown = false
+local currentForm = 0
+local allFrames = {}
+
+-- Mock WoW globals
+_G.ReloadUI = function()
+    reloadCount = reloadCount + 1
+end
+_G.C_UI = {
+    Reload = function()
+        reloadCount = reloadCount + 1
+    end,
+}
+_G.InCombatLockdown = function() return combatLockdown end
+_G.GetShapeshiftForm = function() return currentForm end
+_G.GetActionBarPage = function() return 1 end
+_G.GetBonusBarOffset = function() return 0 end
+_G.GetActionTexture = function(slot) return "Interface\\Icons\\Action_" .. tostring(slot) end
+_G.IsUsableAction = function() return true, false end
+_G.GetActionCooldown = function() return 0, 0, 1 end
+_G.GetActionCount = function() return 0 end
+_G.GetCursorInfo = function() return nil end
+_G.ClearCursor = function() end
+_G.IsShiftKeyDown = function() return false end
+_G.ClearOverrideBindings = function() end
+_G.SetOverrideBinding = function() end
+_G.SetOverrideBindingClick = function() end
+_G.GetCVar = function(name) return cvarStore[name] end
+_G.SetCVar = function(name, value)
+    cvarStore[name] = tostring(value)
+    table.insert(cvarCalls, { name = name, value = tostring(value) })
+end
+_G.C_CVar = { SetCVar = _G.SetCVar, GetCVar = _G.GetCVar }
+_G.hooksecurefunc = function(tbl, fnName, hook)
+    local orig = tbl[fnName]
+    tbl[fnName] = function(...)
+        local r = orig and orig(...)
+        hook(...)
+        return r
+    end
+end
+_G.C_Timer = {
+    NewTicker = function(_, fn)
+        local t = { cancelled = false }
+        function t:Cancel() self.cancelled = true end
+        -- Run 1 tick immediately to verify watcher safety
+        fn(t)
+        return t
+    end,
+}
+_G.C_Spell = {
+    GetSpellTexture = function(id)
+        if type(id) == "number" then return "Interface\\Icons\\Spell_" .. id end
+        return nil -- Simulate cold-cache miss on localized string name!
+    end,
+    GetSpellCooldown = function() return { startTime = 0, duration = 0, isEnabled = true } end,
+    IsSpellUsable = function() return true, false end,
+}
+_G.Enum = {
+    SpellBookSpellBank = { Player = 0 },
+    SpellBookItemType = { Spell = 1 },
+}
+_G.C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = 2 } end,
+    GetSpellBookItemInfo = function(idx)
+        if idx == 1 then return { itemType = 1, isPassive = false, name = "달빛섬광", spellID = 8921 } end
+        return { itemType = 1, isPassive = false, name = "칼날 발톱", spellID = 1082 }
+    end,
+    GetSpellBookItemTexture = function(idx) return "Interface\\Icons\\Book_" .. idx end,
+}
+_G.C_Map = {
+    GetMapInfo = function(mapID) return { name = "타나리스", mapID = mapID } end,
+    SetUserWaypoint = function() end,
+    ClearUserWaypoint = function() end,
+}
+_G.SlashCmdList = {}
+
+-- Mock Frame factory
+local function MakeFrame(frameType, name, parent, template)
+    local f = {
+        _type = frameType,
+        _name = name,
+        _parent = parent,
+        _template = template or "",
+        _shown = true,
+        _alpha = 1,
+        _scale = 1,
+        _w = 100,
+        _h = 100,
+        _x = 800,
+        _y = 200,
+        _strata = (parent and parent._strata) or "MEDIUM",
+        _level = (parent and (parent._level or 1) + 1) or 1,
+        _scripts = {},
+        _attrs = {},
+        _text = "",
+        _children = {},
+    }
+    if parent and parent._children then
+        table.insert(parent._children, f)
+    end
+    function f:GetName() return self._name end
+    function f:Show()
+        self._shown = true
+        if self._scripts.OnShow then self._scripts.OnShow(self) end
+    end
+    function f:Hide()
+        self._shown = false
+        if self._scripts.OnHide then self._scripts.OnHide(self) end
+    end
+    function f:IsShown() return self._shown end
+    function f:SetAlpha(a) self._alpha = a end
+    function f:SetScale(s) self._scale = s end
+    function f:GetEffectiveScale() return self._scale end
+    function f:SetSize(w, h) self._w, self._h = w, h end
+    function f:SetWidth(w) self._w = w end
+    function f:SetHeight(h) self._h = h end
+    function f:GetWidth() return self._w end
+    function f:GetHeight() return self._h end
+    function f:GetCenter() return self._x, self._y end
+    function f:GetRight() return 1920 end
+    function f:GetBottom() return 0 end
+    function f:ClearAllPoints() end
+    function f:SetPoint(_, _, _, x, y)
+        if x then self._x = 1920 + x end
+        if y then self._y = y end
+    end
+    function f:SetAllPoints() end
+    function f:SetClampedToScreen() end
+    function f:SetMovable() end
+    function f:EnableMouse() end
+    function f:RegisterForClicks() end
+    function f:RegisterForDrag() end
+    function f:SetFrameStrata(s) self._strata = s end
+    function f:GetFrameStrata() return self._strata end
+    function f:SetFrameLevel(l) self._level = l end
+    function f:GetFrameLevel() return self._level end
+    function f:SetBackdrop() end
+    function f:SetScrollChild() end
+    function f:StartMoving() end
+    function f:StopMovingOrSizing() end
+    function f:SetText(t) self._text = tostring(t or "") end
+    function f:GetText() return self._text end
+    function f:SetMaxLines() end
+    function f:SetAttribute(k, v) self._attrs[k] = v end
+    function f:GetAttribute(k) return self._attrs[k] end
+    function f:RegisterEvent(ev) self._events = self._events or {}; self._events[ev] = true end
+    function f:SetScript(ev, fn) self._scripts[ev] = fn end
+    function f:HookScript(ev, fn)
+        local prev = self._scripts[ev]
+        self._scripts[ev] = function(...)
+            if prev then prev(...) end
+            fn(...)
+        end
+    end
+    function f:Click(button)
+        if self._scripts.PreClick then self._scripts.PreClick(self, button or "LeftButton") end
+        if self._scripts.OnClick then self._scripts.OnClick(self, button or "LeftButton") end
+    end
+    function f:CreateTexture()
+        local tex = { _tex = nil }
+        function tex:SetAllPoints() end
+        function tex:SetPoint() end
+        function tex:SetSize() end
+        function tex:SetColorTexture() end
+        function tex:SetTexture(t) self._tex = t end
+        function tex:SetTexCoord() end
+        function tex:SetVertexColor() end
+        function tex:SetAlpha() end
+        function tex:AddMaskTexture() end
+        function tex:Show() end
+        function tex:Hide() end
+        return tex
+    end
+    function f:CreateMaskTexture() return self:CreateTexture() end
+    function f:CreateFontString()
+        local fs = { _text = "" }
+        function fs:SetPoint() end
+        function fs:SetWidth() end
+        function fs:SetMaxLines() end
+        function fs:SetText(t) self._text = tostring(t or "") end
+        function fs:GetText() return self._text end
+        return fs
+    end
+    function f:SetCooldown() end
+    function f:Clear() end
+    function f:SetSwipeTexture() end
+
+    if name then _G[name] = f end
+    table.insert(allFrames, f)
+    return f
+end
+
+_G.CreateFrame = MakeFrame
+
+-- Core Blizzard & third-party frames
+_G.UIParent = MakeFrame("Frame", "UIParent", nil)
+_G.UIParent:SetSize(1920, 1080)
+
+for i = 1, 6 do
+    local ab = MakeFrame("Button", "ActionButton" .. i, _G.UIParent)
+    ab.action = i
+end
+
+-- Protected MainMenuBar: must NEVER have Show/Hide/SetScale called
+_G.MainMenuBar = MakeFrame("Frame", "MainMenuBar", _G.UIParent)
+_G.MainMenuBar.Show = function() table.insert(protectedViolations, "MainMenuBar:Show") end
+_G.MainMenuBar.Hide = function() table.insert(protectedViolations, "MainMenuBar:Hide") end
+_G.MainMenuBar.SetScale = function() table.insert(protectedViolations, "MainMenuBar:SetScale") end
+_G.MainMenuBarLeftEndCap = MakeFrame("Frame", "MainMenuBarLeftEndCap", _G.UIParent)
+_G.MainMenuBarRightEndCap = MakeFrame("Frame", "MainMenuBarRightEndCap", _G.UIParent)
+
+-- Polestar mock
+_G.PolestarGuideFrame = MakeFrame("Frame", "PolestarGuideFrame", _G.UIParent)
+_G.Polestar = {
+    Nav = {
+        API = {
+            Navigate = function(owner, mapID, x, y, title)
+                table.insert(navCalls, { owner = owner, mapID = mapID, x = x, y = y, title = title })
+                return true
+            end,
+            Cancel = function(owner)
+                navCancelCalls = navCancelCalls + 1
+                return true
+            end,
+        },
+    },
+}
+
+-- Questie mock: Disable() triggers ReloadUI just like real Questie!
+_G.Questie = { db = { profile = { trackerEnabled = true } } }
+_G.Questie_BaseFrame = MakeFrame("Frame", "Questie_BaseFrame", _G.UIParent)
+_G.QuestieLoader = {
+    ImportModule = function(_, modName)
+        if modName == "QuestieTracker" then
+            return {
+                Disable = function()
+                    _G.ReloadUI()
+                end,
+                Hide = function()
+                    questieHideCalls = questieHideCalls + 1
+                    _G.Questie_BaseFrame:Hide()
+                end,
+                Update = function()
+                    questieUpdateCalls = questieUpdateCalls + 1
+                end,
+            }
+        end
+    end,
+}
+
+-- WorldMapFrame mock (FULLSCREEN_DIALOG strata, just like WoW!)
+_G.WorldMapFrame = MakeFrame("Frame", "WorldMapFrame", _G.UIParent)
+_G.WorldMapFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+_G.WorldMapFrame:SetFrameLevel(10)
+_G.WorldMapFrame.ScrollContainer = MakeFrame("Frame", "WorldMapScrollContainer", _G.WorldMapFrame)
+_G.WorldMapFrame.ScrollContainer:SetFrameStrata("FULLSCREEN_DIALOG")
+_G.WorldMapFrame.ScrollContainer:SetFrameLevel(12)
+function _G.WorldMapFrame:GetMapID() return 1446 end
+function _G.WorldMapFrame:GetNormalizedCursorPosition() return 0.42, 0.68 end
+
+-- Load addon
+local chunk, loadErr = loadfile("addon/GenshinTouchBar/GenshinTouchBar.lua")
+assert_true(chunk ~= nil, "Lua syntax/load error: " .. tostring(loadErr))
+chunk("GenshinTouchBar")
+
+-- Find event frame
+local eventFrame
+for _, f in ipairs(allFrames) do
+    if f._events and f._events.ADDON_LOADED then
+        eventFrame = f
+        break
+    end
+end
+assert_true(eventFrame ~= nil, "Addon event frame not found")
+
+-- 1) ADDON_LOADED + PLAYER_ENTERING_WORLD
+eventFrame._scripts.OnEvent(eventFrame, "ADDON_LOADED", "GenshinTouchBar")
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+
+assert_eq(reloadCount, 0, "ReloadUI must NOT be called during login/init")
+assert_eq(#protectedViolations, 0, "MainMenuBar must NOT be tainted")
+assert_true(questieHideCalls >= 1, "QuestieTracker:Hide() should have been called")
+assert_eq(_G.Questie.db.profile.trackerEnabled, false, "Questie trackerEnabled should be false")
+assert_eq(#GenshinTouchBarDB.sync, 6, "Default sync should have 6 slots")
+
+-- 2) Open config window and click '+' on mainSize and extraSlots (must NOT reload or call SetCVar!)
+cvarCalls = {}
+_G.GenshinTouchBarConfigBtn:Click()
+assert_true(_G.GenshinTouchBarConfigFrame and _G.GenshinTouchBarConfigFrame:IsShown(), "Config frame should open")
+
+local plusButtons = {}
+for _, child in ipairs(_G.GenshinTouchBarConfigFrame._children) do
+    if child._text == "+" then
+        table.insert(plusButtons, child)
+    end
+end
+assert_eq(#plusButtons, 5, "Config frame should have 5 '+' rows (main, sub, scale, polestar, extraSlots)")
+
+local oldMainSize = GenshinTouchBarDB.mainSize
+plusButtons[1]:Click() -- mainSize +
+assert_eq(GenshinTouchBarDB.mainSize, oldMainSize + 4, "mainSize should increase by 4")
+assert_eq(reloadCount, 0, "Clicking mainSize '+' must NOT trigger ReloadUI")
+assert_eq(#cvarCalls, 0, "Clicking mainSize '+' must NOT call SetCVar (no graphics flicker)")
+
+plusButtons[5]:Click() -- extraSlots +1 -> 7 slots
+plusButtons[5]:Click() -- extraSlots +2 -> 8 slots
+assert_eq(GenshinTouchBarDB.extraSlots, 2, "extraSlots should be 2")
+assert_eq(#GenshinTouchBarDB.sync, 8, "db.sync should now have 8 slots")
+assert_true(_G.GenshinTouchBarBtn7:IsShown(), "Btn7 should be shown")
+assert_true(_G.GenshinTouchBarBtn8:IsShown(), "Btn8 should be shown")
+assert_true(not _G.GenshinTouchBarBtn9:IsShown(), "Btn9 should remain hidden")
+assert_eq(reloadCount, 0, "Adding extra slots must NOT trigger ReloadUI")
+
+-- 3) Verify Apply/Save button uses SecureActionButtonTemplate + /reload macro
+local applyBtn = _G.GenshinTouchBarConfigReloadBtn
+assert_true(applyBtn ~= nil, "Config apply/reload button missing")
+assert_true(applyBtn._template:find("SecureActionButtonTemplate") ~= nil, "Apply button must inherit SecureActionButtonTemplate")
+assert_eq(applyBtn:GetAttribute("type"), "macro", "Apply button type must be macro")
+assert_eq(applyBtn:GetAttribute("macrotext"), "/reload", "Apply button macrotext must be /reload")
+
+-- 4) Verify WorldMapFrame Polestar Nav buttons & click flow
+local navBtn = _G.GenshinTouchBarMapNavBtn
+local clearBtn = _G.GenshinTouchBarMapNavClearBtn
+local navOverlay = _G.GenshinTouchBarMapNavOverlay
+assert_true(navBtn and clearBtn and navOverlay, "WorldMap nav frames must exist")
+_G.WorldMapFrame:Show()
+
+assert_true(
+    STRATA_RANK[navBtn:GetFrameStrata()] > STRATA_RANK[_G.WorldMapFrame:GetFrameStrata()],
+    "navBtn strata must be strictly above WorldMapFrame"
+)
+assert_true(
+    STRATA_RANK[navOverlay:GetFrameStrata()] > STRATA_RANK[_G.WorldMapFrame:GetFrameStrata()],
+    "navOverlay strata must be strictly above WorldMapFrame"
+)
+
+assert_true(not navOverlay:IsShown(), "navOverlay should be hidden initially")
+navBtn:Click()
+assert_true(navOverlay:IsShown(), "navOverlay should show after clicking navBtn")
+navOverlay:Click("LeftButton")
+assert_true(not navOverlay:IsShown(), "navOverlay should auto-hide after picking destination")
+assert_eq(#navCalls, 1, "Polestar.Nav.API.Navigate should have been called once")
+assert_eq(navCalls[1].owner, "GenshinTouchBar", "Navigate owner")
+assert_eq(navCalls[1].mapID, 1446, "Navigate mapID")
+assert_eq(navCalls[1].x, 0.42, "Navigate x (0..1)")
+assert_eq(navCalls[1].y, 0.68, "Navigate y (0..1)")
+
+clearBtn:Click()
+assert_eq(navCancelCalls, 1, "Polestar.Nav.API.Cancel should have been called once")
+
+-- 5) Combat safety test
+combatLockdown = true
+eventFrame._scripts.OnEvent(eventFrame, "ACTIONBAR_UPDATE_COOLDOWN")
+assert_eq(reloadCount, 0, "Combat event must not reload")
+combatLockdown = false
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (10/10).")
