@@ -336,7 +336,7 @@ fun GenshinTouchOverlay(
                     .align(Alignment.BottomStart)
                     .padding(
                         start = if (isPortraitScreen) 18.dp else config.joyMarginStartDp.dp,
-                        bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 108f).dp else config.joyMarginBottomDp.dp,
+                        bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 152f).dp else config.joyMarginBottomDp.dp,
                     ),
             )
 
@@ -364,30 +364,60 @@ fun GenshinTouchOverlay(
                 )
             }
 
-            // 2-b. 보조 버튼 바 (세로 모드: 하단 도크 바로 위 1줄 슬림 바 / 가로 모드: 드래그 가능 2x3 바)
+            // 2-b. 보조 버튼 바
+            // 세로 모드: 떠다니는 원형 바 대신 WoW 하단 도크 최상단(y=120~148)에 딱 맞춰 게임 UI 버튼 스타일로 도킹
+            // (점프/자동/상호는 WoW 보호 하드웨어 이벤트이므로 Android 하드웨어 키 전송으로 100% 동작 보장)
             if (isPortraitScreen) {
                 val auxSlots = remember(config) { config.buildAuxSlots() }
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 52.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0x550F172A))
-                        .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 92.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     auxSlots.forEach { slot ->
-                        RadialSkillButton(
-                            slot = slot,
-                            diameterDp = 38f,
-                            editMode = editMode,
-                            touchFeedbackAlpha = config.touchFeedbackAlpha,
-                            onPressChanged = { pressed ->
-                                controller.setSkillPressed(slot.keycode, pressed)
-                            },
-                        )
+                        var isPressed by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (isPressed) Color(0xFF991B1B) else Color(0xE65C1313),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isPressed) Color(0xFFFDE047) else Color(0xCCA88A44),
+                                    shape = RoundedCornerShape(4.dp),
+                                )
+                                .pointerInput(slot.keycode) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        isPressed = true
+                                        controller.setSkillPressed(slot.keycode, true)
+                                        try {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                if (event.changes.none { it.pressed }) break
+                                            }
+                                        } finally {
+                                            isPressed = false
+                                            controller.setSkillPressed(slot.keycode, false)
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = slot.label,
+                                color = Color(0xFFFCE7A2),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             } else {

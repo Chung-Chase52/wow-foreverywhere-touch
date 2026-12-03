@@ -13,8 +13,8 @@ local DEFAULTS = {
     mobileUiScale = 0.75,
     pcUiScale = 0.95,
     -- 세로 풀스크린 전용 별도 프로필 (가로 모드 설정과 완전 분리)
-    portraitMainSize = 58,
-    portraitSubSize = 40,
+    portraitMainSize = 86,
+    portraitSubSize = 62,
     portraitScale = 1.0,
     portraitPolestarScale = 0.70,
     portraitMobileUiScale = 0.64,
@@ -50,8 +50,8 @@ local function ModeKey(key)
 end
 
 local function DefaultPortraitButtonPositions()
-    -- 하단 커스텀 도크(0~48) + 1줄 보조바(52~96) 바로 위 우측 엄지 영역에 배치
-    local ax, ay, r = -54, 148, 82
+    -- 통합 세로 하단 도크(스킬 2줄 + 변신/메뉴 + 보조 1줄 = 0~156) 바로 위 우측 엄지 영역에 넉넉한 크기로 배치
+    local ax, ay, r = -72, 248, 114
     local angles = { 0, 6, 28, 50, 72, 94 }
     local pos = {}
     for i = 1, 6 do
@@ -65,7 +65,7 @@ local function DefaultPortraitButtonPositions()
             }
         end
     end
-    local r2 = 122
+    local r2 = 166
     local extraAngles = { 8, 26, 44, 62, 80, 98 }
     for j = 1, 6 do
         local rad = math.rad(extraAngles[j])
@@ -170,8 +170,16 @@ local function ApplyDefaults()
     if GenshinTouchBarDB.portraitPolestarScale == 0.56 then
         GenshinTouchBarDB.portraitPolestarScale = 0.70
     end
+    if GenshinTouchBarDB.portraitMainSize == 54 or GenshinTouchBarDB.portraitMainSize == 58 then
+        GenshinTouchBarDB.portraitMainSize = 86
+        GenshinTouchBarDB.portraitSubSize = 62
+    end
     if type(GenshinTouchBarDB.portraitPositions) ~= "table"
-        or (type(GenshinTouchBarDB.portraitPositions[1]) == "table" and (GenshinTouchBarDB.portraitPositions[1].y == 52 or GenshinTouchBarDB.portraitPositions[1].y == 152)) then
+        or (type(GenshinTouchBarDB.portraitPositions[1]) == "table"
+            and (GenshinTouchBarDB.portraitPositions[1].y == 52
+                or GenshinTouchBarDB.portraitPositions[1].y == 148
+                or GenshinTouchBarDB.portraitPositions[1].y == 152
+                or GenshinTouchBarDB.portraitPositions[1].y == 215)) then
         GenshinTouchBarDB.portraitPositions = DefaultPortraitButtonPositions()
     else
         local defPPos = DefaultPortraitButtonPositions()
@@ -530,6 +538,49 @@ end
 local buffAnchorHooked = false
 local portraitDockFrame = nil
 local portraitFormButtons = {}
+local portraitActionButtons = {}
+local portraitPanelsHooked = {}
+
+local function FitPanelToPortrait(frame)
+    if not IsPortraitMode() or not frame or InCombatLockdown() then return end
+    local uiW = (UIParent and UIParent:GetWidth()) or 553
+    local fw = (frame.GetWidth and frame:GetWidth()) or 0
+    if fw > 0 then
+        local targetScale = math.min(0.86, (uiW * 0.92) / fw)
+        if targetScale < 0.45 then targetScale = 0.45 end
+        if frame.SetScale then pcall(frame.SetScale, frame, targetScale) end
+    end
+    if frame.ClearAllPoints and frame.SetPoint then
+        pcall(frame.ClearAllPoints, frame)
+        pcall(frame.SetPoint, frame, "CENTER", UIParent, "CENTER", 0, 50)
+    end
+end
+
+local function EnsurePortraitPanelHooks()
+    if not IsPortraitMode() then return end
+    local panelNames = {
+        "CharacterFrame",
+        "QuestLogFrame",
+        "WorldMapFrame",
+        "SpellBookFrame",
+        "PlayerSpellsFrame",
+        "TalentFrame",
+        "GossipFrame",
+        "QuestFrame",
+        "MerchantFrame",
+        "FriendsFrame",
+        "GameMenuFrame",
+    }
+    for _, name in ipairs(panelNames) do
+        local f = _G[name]
+        if f and not portraitPanelsHooked[name] and f.HookScript then
+            portraitPanelsHooked[name] = true
+            pcall(f.HookScript, f, "OnShow", function(self)
+                FitPanelToPortrait(self)
+            end)
+        end
+    end
+end
 
 local function PositionPortraitBuffs()
     if not IsPortraitMode() or InCombatLockdown() then return end
@@ -553,6 +604,8 @@ UpdatePortraitBottomDock = function()
         return
     end
     portraitDockFrame:Show()
+
+    -- 1) 변신 / 태세 4칸 동기화
     local numForms = (GetNumShapeshiftForms and GetNumShapeshiftForms()) or 0
     for i = 1, 4 do
         local fb = portraitFormButtons[i]
@@ -578,12 +631,56 @@ UpdatePortraitBottomDock = function()
             end
         end
     end
+
+    -- 2) 2줄 24칸 세로 전용 스킬바 동기화 (1줄: 메인 액션바 1~12, 2줄: 하단 좌측바 61~72)
+    local page = CurrentPage()
+    for idx = 1, 24 do
+        local ab = portraitActionButtons[idx]
+        if ab then
+            local slotId = (idx <= 12) and ((page - 1) * 12 + idx) or (60 + (idx - 12))
+            if not InCombatLockdown() then
+                ab:SetAttribute("type", "action")
+                ab:SetAttribute("action", slotId)
+            end
+            local tex = GetActionTexture and GetActionTexture(slotId)
+            if tex then
+                ab.icon:SetTexture(tex)
+                ab.icon:Show()
+                local usable, notEnoughMana = true, false
+                if IsUsableAction then
+                    usable, notEnoughMana = IsUsableAction(slotId)
+                end
+                if notEnoughMana then
+                    ab.icon:SetVertexColor(0.45, 0.55, 1.0)
+                elseif usable then
+                    ab.icon:SetVertexColor(1, 1, 1)
+                else
+                    ab.icon:SetVertexColor(0.42, 0.42, 0.42)
+                end
+            else
+                ab.icon:Hide()
+            end
+            if ab.count and GetActionCount then
+                local cnt = GetActionCount(slotId) or 0
+                ab.count:SetText(cnt > 1 and tostring(cnt) or "")
+            end
+            if ab.cooldown and GetActionCooldown then
+                local start, duration, enable = GetActionCooldown(slotId)
+                if start and duration and duration > 0 and enable == 1 then
+                    ab.cooldown:SetCooldown(start, duration)
+                elseif ab.cooldown.Clear then
+                    ab.cooldown:Clear()
+                end
+            end
+        end
+    end
 end
 
 local function EnsurePortraitBottomDock()
     if portraitDockFrame then return portraitDockFrame end
+    -- 통합 세로 하단 도크 (아래→위): 스킬 1줄(4~42) + 스킬 2줄(44~82) + 변신/메뉴 줄(86~118) + 보조버튼 도킹 슬롯(120~148)
     local dock = CreateFrame("Frame", "GenshinPortraitDock", UIParent)
-    dock:SetHeight(46)
+    dock:SetHeight(150)
     dock:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 4)
     dock:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -4, 4)
     dock:SetFrameStrata("HIGH")
@@ -591,18 +688,57 @@ local function EnsurePortraitBottomDock()
 
     local dockBg = dock:CreateTexture(nil, "BACKGROUND")
     dockBg:SetAllPoints(dock)
-    dockBg:SetColorTexture(0.05, 0.08, 0.14, 0.92)
+    dockBg:SetColorTexture(0.04, 0.06, 0.11, 0.88)
 
     local topLine = dock:CreateTexture(nil, "BORDER")
     topLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0)
     topLine:SetPoint("BOTTOMRIGHT", dock, "TOPRIGHT", 0, -2)
     topLine:SetColorTexture(0.85, 0.70, 0.35, 0.85)
 
-    -- 좌측: 변신 / 태세 4칸 (드루이드 곰·물개·표범·치타 등 원탭 전환)
+    -- 하단 2줄 커스텀 스킬바 (각 12칸, 38x38, 우측 4개 보조버튼과 동일한 크기)
+    -- 1~12: 메인 액션바(변신 폼 자동 연동, 맨 아래 y=4), 13~24: 하단 좌측바(61~72, y=44)
+    local btnSize = 38
+    local gap = 4
+    local rowWidth = 12 * btnSize + 11 * gap
+    local startX = -rowWidth / 2 + btnSize / 2
+    for idx = 1, 24 do
+        local isRow2 = idx > 12
+        local col = isRow2 and (idx - 12) or idx
+        local xOff = startX + (col - 1) * (btnSize + gap)
+        local yOff = isRow2 and 44 or 4
+
+        local ab = CreateFrame("Button", "GenshinPortraitActionBtn" .. idx, dock, "SecureActionButtonTemplate")
+        ab:SetSize(btnSize, btnSize)
+        ab:SetPoint("BOTTOM", dock, "BOTTOM", xOff, yOff)
+        ab:RegisterForClicks("AnyDown", "AnyUp")
+
+        local slotBg = ab:CreateTexture(nil, "BACKGROUND")
+        slotBg:SetAllPoints(ab)
+        slotBg:SetColorTexture(0.10, 0.13, 0.20, 0.92)
+
+        local tex = ab:CreateTexture(nil, "ARTWORK")
+        tex:SetPoint("TOPLEFT", ab, "TOPLEFT", 2, -2)
+        tex:SetPoint("BOTTOMRIGHT", ab, "BOTTOMRIGHT", -2, 2)
+        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        tex:Hide()
+        ab.icon = tex
+
+        local cd = CreateFrame("Cooldown", nil, ab, "CooldownFrameTemplate")
+        cd:SetAllPoints(tex)
+        ab.cooldown = cd
+
+        local cnt = ab:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        cnt:SetPoint("BOTTOMRIGHT", ab, "BOTTOMRIGHT", -2, 2)
+        ab.count = cnt
+
+        portraitActionButtons[idx] = ab
+    end
+
+    -- 스킬바 바로 위(y=86): 좌측 변신/태세 4칸 (30x30) + 우측 핵심 메뉴 5칸 (가방·캐릭·스킬·퀘스트·메뉴)
     for i = 1, 4 do
         local fb = CreateFrame("Button", "GenshinPortraitFormBtn" .. i, dock, "SecureActionButtonTemplate")
-        fb:SetSize(36, 36)
-        fb:SetPoint("LEFT", dock, "LEFT", 8 + (i - 1) * 42, 0)
+        fb:SetSize(30, 30)
+        fb:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", 8 + (i - 1) * 34, 86)
         fb:RegisterForClicks("AnyDown", "AnyUp")
 
         local bg = fb:CreateTexture(nil, "BACKGROUND")
@@ -625,20 +761,47 @@ local function EnsurePortraitBottomDock()
         portraitFormButtons[i] = fb
     end
 
-    -- 우측: 모바일 MMORPG 스타일 5개 핵심 시스템 버튼 (가방 · 캐릭 · 스킬 · 퀘스트 · 메뉴)
+    -- 스킬바 위 우측: 모바일 MMORPG 5개 핵심 메뉴 (가방 · 캐릭 · 스킬 · 퀘스트 · 메뉴)
+    -- 스킬/퀘스트는 WoW 1.60 보호 UI 호환을 위해 SecureActionButtonTemplate으로 블리자드 마이크로 버튼을 직접 클릭한다.
     local sysButtons = {
-        { label = "메뉴",   fn = function() if ToggleGameMenu then ToggleGameMenu() end end },
-        { label = "퀘스트", fn = function() if ToggleQuestLog then ToggleQuestLog() end end },
-        { label = "스킬",   fn = function() if ToggleSpellBook then ToggleSpellBook(BOOKTYPE_SPELL or "spell") end end },
-        { label = "캐릭",   fn = function() if ToggleCharacter then ToggleCharacter("PaperDollFrame") end end },
-        { label = "가방",   fn = function() if ToggleAllBags then ToggleAllBags() elseif OpenAllBags then OpenAllBags() end end },
+        { label = "메뉴", fn = function()
+            if ToggleGameMenu then ToggleGameMenu() end
+            FitPanelToPortrait(_G["GameMenuFrame"])
+        end },
+        { label = "퀘스트", secureMacro = "/click QuestLogMicroButton", postFn = function()
+            FitPanelToPortrait(_G["QuestLogFrame"])
+            FitPanelToPortrait(_G["WorldMapFrame"])
+        end },
+        { label = "스킬", secureMacro = "/click PlayerSpellsMicroButton\n/click SpellbookMicroButton", postFn = function()
+            FitPanelToPortrait(_G["PlayerSpellsFrame"])
+            FitPanelToPortrait(_G["SpellBookFrame"])
+        end },
+        { label = "캐릭", fn = function()
+            if ToggleCharacter then ToggleCharacter("PaperDollFrame") end
+            FitPanelToPortrait(_G["CharacterFrame"])
+        end },
+        { label = "가방", fn = function()
+            if ToggleAllBags then ToggleAllBags() elseif OpenAllBags then OpenAllBags() end
+        end },
     }
     for idx, item in ipairs(sysButtons) do
-        local sb = CreateFrame("Button", "GenshinPortraitSysBtn" .. idx, dock, "UIPanelButtonTemplate")
-        sb:SetSize(52, 32)
-        sb:SetPoint("RIGHT", dock, "RIGHT", -8 - (idx - 1) * 56, 0)
+        local tmpl = item.secureMacro and "UIPanelButtonTemplate, SecureActionButtonTemplate" or "UIPanelButtonTemplate"
+        local sb = CreateFrame("Button", "GenshinPortraitSysBtn" .. idx, dock, tmpl)
+        sb:SetSize(52, 26)
+        sb:SetPoint("BOTTOMRIGHT", dock, "BOTTOMRIGHT", -8 - (idx - 1) * 56, 88)
         sb:SetText(item.label)
-        sb:SetScript("OnClick", item.fn)
+        if item.secureMacro then
+            sb:RegisterForClicks("AnyDown", "AnyUp")
+            sb:SetAttribute("type", "macro")
+            sb:SetAttribute("type1", "macro")
+            sb:SetAttribute("macrotext", item.secureMacro)
+            sb:SetAttribute("macrotext1", item.secureMacro)
+            if item.postFn then
+                sb:SetScript("PostClick", item.postFn)
+            end
+        else
+            sb:SetScript("OnClick", item.fn)
+        end
     end
 
     dock:Hide()
@@ -657,6 +820,7 @@ local function ApplyPortraitHudLayout()
 
     pcall(EnsurePortraitBottomDock)
     pcall(UpdatePortraitBottomDock)
+    pcall(EnsurePortraitPanelHooks)
 
     local minimap = _G["MinimapCluster"]
     if minimap and minimap.ClearAllPoints then
@@ -683,7 +847,7 @@ local function ApplyPortraitHudLayout()
         if playerFrame.SetScale then pcall(playerFrame.SetScale, playerFrame, 0.76) end
         if playerFrame.SetUserPlaced then pcall(playerFrame.SetUserPlaced, playerFrame, true) end
         pcall(playerFrame.ClearAllPoints, playerFrame)
-        pcall(playerFrame.SetPoint, playerFrame, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 490)
+        pcall(playerFrame.SetPoint, playerFrame, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 430)
     end
 
     local targetFrame = _G["TargetFrame"]
@@ -691,15 +855,26 @@ local function ApplyPortraitHudLayout()
         if targetFrame.SetScale then pcall(targetFrame.SetScale, targetFrame, 0.76) end
         if targetFrame.SetUserPlaced then pcall(targetFrame.SetUserPlaced, targetFrame, true) end
         pcall(targetFrame.ClearAllPoints, targetFrame)
-        pcall(targetFrame.SetPoint, targetFrame, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -8, 490)
+        pcall(targetFrame.SetPoint, targetFrame, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -8, 430)
     end
 
+    -- 채팅창: 폴스타 가이드 바로 아래에 폴스타와 동일한 가로 폭으로 배치
     local chat1 = _G["ChatFrame1"]
+    local polestar = _G["PolestarGuideFrame"]
     if chat1 and chat1.ClearAllPoints then
         if chat1.SetUserPlaced then pcall(chat1.SetUserPlaced, chat1, true) end
-        if chat1.SetSize then pcall(chat1.SetSize, chat1, 310, 66) end
+        local psScale = db[ModeKey("polestarScale")] or 0.70
+        local chatW = 195
+        if polestar and polestar.GetWidth and (polestar:GetWidth() or 0) > 50 then
+            chatW = math.floor(polestar:GetWidth() * psScale + 0.5)
+        end
+        if chat1.SetSize then pcall(chat1.SetSize, chat1, chatW, 110) end
         pcall(chat1.ClearAllPoints, chat1)
-        pcall(chat1.SetPoint, chat1, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 295)
+        if polestar and polestar.IsShown and polestar:IsShown() then
+            pcall(chat1.SetPoint, chat1, "TOPLEFT", polestar, "BOTTOMLEFT", 0, -24)
+        else
+            pcall(chat1.SetPoint, chat1, "TOPLEFT", UIParent, "TOPLEFT", 6, -340)
+        end
     end
 end
 
