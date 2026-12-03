@@ -233,6 +233,13 @@ fun GenshinTouchOverlay(
         }
     }
 
+    // 런처에서 '세로 풀스크린으로 시작'을 켜고 들어왔으면 진입 시 자동으로 세로 방향 적용
+    LaunchedEffect(Unit) {
+        if (app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait) {
+            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
     // 게임 시작 시 1회만 SavedVariables에서 자동 맞춤 수행 (평소 주기적 디스크 폴링 제거로 배터리·발열 절감)
     LaunchedEffect(config.enabled, rootWidthPx, rootHeightPx) {
         if (!config.enabled || rootWidthPx <= 0f || rootHeightPx <= 0f) return@LaunchedEffect

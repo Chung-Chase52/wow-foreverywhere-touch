@@ -83,6 +83,7 @@ import java.io.File
 
 object WoWLauncherState {
     var shouldAutoLaunch = false
+    var launchPortrait = false
 }
 
 private const val CONTAINER_ID = "wow_forever"
@@ -98,6 +99,7 @@ fun WoWForeverScreen(
 
     var gamePath by remember { mutableStateOf(GamePath.load(context)) }
     var files by remember { mutableStateOf(GamePath.Status()) }
+    var launchPortrait by remember { mutableStateOf(WoWLauncherState.launchPortrait) }
     var isLaunching by remember { mutableStateOf(false) }
     var launchJob by remember { mutableStateOf<Job?>(null) }
     var hasSavedLogin by remember { mutableStateOf(BattleNetSignIn.load(context) != null) }
@@ -209,7 +211,14 @@ fun WoWForeverScreen(
 
         launchJob = scope.launch {
             try {
-                val screenSize = fitScreenSizeToWindow(context, gpu.screenSize)
+                val baseScreenSize = fitScreenSizeToWindow(context, gpu.screenSize)
+                val screenSize = if (launchPortrait) {
+                    val parts = baseScreenSize.split("x")
+                    if (parts.size == 2) "${parts[1]}x${parts[0]}" else baseScreenSize
+                } else {
+                    baseScreenSize
+                }
+                WoWLauncherState.launchPortrait = launchPortrait
                 val containerId = withContext(Dispatchers.IO) {
                     prepareLaunch(context, File(gamePath), product, gpu, screenSize) { msg, _ ->
                         scope.launch(Dispatchers.Main) { statusText = msg }
@@ -588,6 +597,28 @@ fun WoWForeverScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            launchPortrait = !launchPortrait
+                            WoWLauncherState.launchPortrait = launchPortrait
+                        },
+                        modifier = Modifier.fillMaxWidth(0.85f).height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(
+                            text = if (launchPortrait) {
+                                context.getString(R.string.genshin_touch_launch_portrait_on)
+                            } else {
+                                context.getString(R.string.genshin_touch_launch_portrait_off)
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (launchPortrait) Color(0xFF38BDF8) else Color(0xFFCBD5E1),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
