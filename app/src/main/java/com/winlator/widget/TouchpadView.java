@@ -2278,6 +2278,10 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                             xServer.getWinHandler().mouseEvent(MouseEventFlags.MIDDLEDOWN, 0, 0, 0);
                         else
                             xServer.injectPointerButtonPress(Pointer.Button.BUTTON_MIDDLE);
+                    } else if (actionButton == MotionEvent.BUTTON_BACK) {
+                        xServer.injectKeyPress(XKeycode.KEY_F7);
+                    } else if (actionButton == MotionEvent.BUTTON_FORWARD) {
+                        xServer.injectKeyPress(XKeycode.KEY_NUM_LOCK);
                     }
                     handled = true;
                     break;
@@ -2297,6 +2301,10 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                             xServer.getWinHandler().mouseEvent(MouseEventFlags.MIDDLEUP, 0, 0, 0);
                         else
                             xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_MIDDLE);
+                    } else if (actionButton == MotionEvent.BUTTON_BACK) {
+                        xServer.injectKeyRelease(XKeycode.KEY_F7);
+                    } else if (actionButton == MotionEvent.BUTTON_FORWARD) {
+                        xServer.injectKeyRelease(XKeycode.KEY_NUM_LOCK);
                     }
                     handled = true;
                     break;
