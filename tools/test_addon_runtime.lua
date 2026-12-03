@@ -405,4 +405,31 @@ eventFrame._scripts.OnEvent(eventFrame, "ACTIONBAR_UPDATE_COOLDOWN")
 assert_eq(reloadCount, 0, "Combat event must not reload")
 combatLockdown = false
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (10/10).")
+-- 6) Stand and Hit integration test (open button + click entry macro compilation)
+local snhOpened = 0
+_G.SlashCmdList["STANDANDHIT"] = function() snhOpened = snhOpened + 1 end
+assert_true(_G.GenshinTouchBarOpenSnhBtn ~= nil, "Stand and Hit open button must exist")
+_G.GenshinTouchBarOpenSnhBtn:Click()
+assert_eq(snhOpened, 1, "Stand and Hit open button must invoke SlashCmdList.STANDANDHIT")
+
+-- Register HitButton on stance 3 slot 1 via picker
+currentForm = 3
+local pickerBtn
+for _, child in ipairs(_G.GenshinTouchBarConfigFrame._children) do
+    if child._text and child._text:find("스킬 변경") then
+        pickerBtn = child
+        break
+    end
+end
+assert_true(pickerBtn ~= nil, "Skill picker button must exist")
+pickerBtn:Click()
+assert_true(_G.GenshinTouchBarPickerFrame and _G.GenshinTouchBarPickerFrame:IsShown(), "Picker should open")
+-- First entry in picker grid should be Stand and Hit '원버튼1' -> HitButton
+local firstEntry = _G.GenshinTouchBarPickerFrame.spellBtns[1]
+assert_true(firstEntry ~= nil, "First picker entry must exist")
+assert_eq(firstEntry.label:GetText(), "원버튼1", "First picker entry should be Stand and Hit 원버튼1")
+firstEntry:Click()
+local macroText = _G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""
+assert_true(macroText:find("/click %[stance:3%] HitButton") ~= nil, "Btn1 macro must click HitButton on stance 3: " .. macroText)
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (12/12).")

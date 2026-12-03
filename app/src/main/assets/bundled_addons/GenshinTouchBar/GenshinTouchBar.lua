@@ -150,6 +150,8 @@ local function RebuildButtonSecureAction(btn)
                 table.insert(lines, "/cast " .. cond .. " " .. entry.value)
             elseif entry.kind == "item" then
                 table.insert(lines, "/use " .. cond .. " " .. entry.value)
+            elseif entry.kind == "click" then
+                table.insert(lines, "/click " .. cond .. " " .. entry.value)
             end
         end
     end
@@ -246,6 +248,10 @@ local function UpdateButtonVisual(btn)
             end
             usable = true
             count = (GetItemCount and GetItemCount(custom.itemId or custom.value)) or 0
+        elseif custom.kind == "click" then
+            tex = custom.icon or "Interface\\Icons\\Ability_Druid_Rake"
+            usable = true
+            count = 0
         end
 
         if tex then
@@ -768,6 +774,8 @@ local function OpenSkillPicker()
                             or (GetSpellTexture and (GetSpellTexture(spellRef) or GetSpellTexture(custom.value)))
                     elseif custom and custom.kind == "item" then
                         tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
+                    elseif custom and custom.kind == "click" then
+                        tex = custom.icon or "Interface\\Icons\\Ability_Druid_Rake"
                     elseif i <= 6 then
                         tex = GetActionTexture(ResolveActionSlot(i))
                     end
@@ -784,10 +792,27 @@ local function OpenSkillPicker()
         end
 
         function pf:RefreshSpellGrid()
+            local entries = {}
+            -- Stand and Hit 애드온이 설치되어 있으면 원버튼(HitButton 1~4)을 피커 최상단에 표시
+            if SlashCmdList and SlashCmdList["STANDANDHIT"] then
+                local hitButtons = {
+                    { name = "원버튼1", target = "HitButton",  icon = "Interface\\Icons\\Ability_Druid_Rake" },
+                    { name = "원버튼2", target = "HitButton2", icon = "Interface\\Icons\\Ability_Druid_Maul" },
+                    { name = "원버튼3", target = "HitButton3", icon = "Interface\\Icons\\Spell_Nature_StarFall" },
+                    { name = "원버튼4", target = "HitButton4", icon = "Interface\\Icons\\Spell_Nature_HealingTouch" },
+                }
+                for _, hb in ipairs(hitButtons) do
+                    table.insert(entries, { kind = "click", name = hb.name, target = hb.target, texture = hb.icon })
+                end
+            end
             local spells = CollectKnownActiveSpells()
+            for _, sp in ipairs(spells) do
+                table.insert(entries, { kind = "spell", name = sp.name, spellId = sp.spellId, texture = sp.texture })
+            end
+
             local cols = 6
             local cellW, cellH = 62, 62
-            for idx, sp in ipairs(spells) do
+            for idx, sp in ipairs(entries) do
                 local b = pf.spellBtns[idx]
                 if not b then
                     b = CreateFrame("Button", nil, pf.scrollContent)
@@ -814,7 +839,11 @@ local function OpenSkillPicker()
                     if InCombatLockdown() then return end
                     local form = CurrentFormIndex()
                     local slotIdx = pf.selectedSlot
-                    SetCustomEntry(form, slotIdx, { kind = "spell", value = sp.name, spellId = sp.spellId })
+                    if sp.kind == "click" then
+                        SetCustomEntry(form, slotIdx, { kind = "click", value = sp.target, label = sp.name, icon = sp.texture })
+                    else
+                        SetCustomEntry(form, slotIdx, { kind = "spell", value = sp.name, spellId = sp.spellId })
+                    end
                     RebuildButtonSecureAction(buttons[slotIdx])
                     UpdateButtonVisual(buttons[slotIdx])
                     -- 다음 슬롯으로 자동 이동해 연속 세팅이 편하도록 처리
@@ -825,10 +854,10 @@ local function OpenSkillPicker()
                 end)
                 b:Show()
             end
-            for idx = #spells + 1, #pf.spellBtns do
+            for idx = #entries + 1, #pf.spellBtns do
                 pf.spellBtns[idx]:Hide()
             end
-            local totalRows = math.max(1, math.ceil(#spells / cols))
+            local totalRows = math.max(1, math.ceil(#entries / cols))
             pf.scrollContent:SetHeight(totalRows * cellH + 8)
         end
 
@@ -848,7 +877,7 @@ local function ToggleConfigFrame()
     end
     if not configFrame then
         local f = CreateFrame("Frame", "GenshinTouchBarConfigFrame", UIParent, "BackdropTemplate")
-        f:SetSize(280, 386)
+        f:SetSize(280, 422)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -938,10 +967,24 @@ local function ToggleConfigFrame()
         skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
         skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
 
+        -- Stand and Hit (원버튼 딜사이클) 설정창 바로 열기
+        local snhBtn = CreateFrame("Button", "GenshinTouchBarOpenSnhBtn", f, "UIPanelButtonTemplate")
+        snhBtn:SetSize(244, 30)
+        snhBtn:SetPoint("TOP", f, "TOP", 0, -292)
+        snhBtn:SetText("Stand and Hit 열기 (원버튼)")
+        snhBtn:SetScript("OnClick", function()
+            if SlashCmdList and SlashCmdList["STANDANDHIT"] then
+                f:Hide()
+                pcall(SlashCmdList["STANDANDHIT"], "")
+            else
+                print("|cff38bdf8[GenshinTouchBar]|r Stand and Hit 애드온이 활성화되어 있지 않습니다.")
+            end
+        end)
+
         -- 발열·배터리 절전 프리셋 순환 (30FPS/70% -> 45FPS/85% -> 60FPS/100%, '적용·저장' 클릭 시 반영)
         local perfBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         perfBtn:SetSize(244, 30)
-        perfBtn:SetPoint("TOP", f, "TOP", 0, -292)
+        perfBtn:SetPoint("TOP", f, "TOP", 0, -328)
         perfBtn:SetScript("OnClick", function()
             local cur = db.maxFps or 45
             if cur <= 30 then
