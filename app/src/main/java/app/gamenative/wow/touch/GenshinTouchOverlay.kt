@@ -158,6 +158,13 @@ fun GenshinTouchOverlay(
             editMode = false
             dragMode = false
             controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
+            // 게임 로딩 중에 PC 모드가 이미 켜져 있던 경우를 대비해 진입 후에도 자동 재동기화
+            kotlinx.coroutines.delay(6000L)
+            controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
+            kotlinx.coroutines.delay(10000L)
+            controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
+            kotlinx.coroutines.delay(12000L)
+            controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
         } else {
             controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_SUBTRACT)
         }
@@ -304,6 +311,9 @@ fun GenshinTouchOverlay(
                 )
             }
 
+            val isPortraitScreen = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                android.content.res.Configuration.ORIENTATION_PORTRAIT
+
             // 1. 좌측 하단 가상 조이스틱 (자체 영역만 터치 수신, 편집 모드에서는 드래그로 위치 이동)
             VirtualJoystickPad(
                 config = config,
@@ -325,8 +335,8 @@ fun GenshinTouchOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(
-                        start = config.joyMarginStartDp.dp,
-                        bottom = config.joyMarginBottomDp.dp,
+                        start = if (isPortraitScreen) 18.dp else config.joyMarginStartDp.dp,
+                        bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 108f).dp else config.joyMarginBottomDp.dp,
                     ),
             )
 
@@ -354,25 +364,52 @@ fun GenshinTouchOverlay(
                 )
             }
 
-            // 2-b. 일렬 보조 버튼 바 (상호 / 점프 / TAB / SET) — 드래그로 자유롭게 이동 가능
-            DraggableAuxActionBar(
-                config = config,
-                editMode = editMode,
-                onMove = { newEndDp, newBottomDp ->
-                    val next = config.copy(
-                        auxBarEndDp = newEndDp.coerceIn(8f, 600f),
-                        auxBarBottomDp = newBottomDp.coerceIn(8f, 360f),
-                    )
-                    config = next
-                },
-                onMoveFinished = {
-                    GenshinTouchConfigStore.save(context, config)
-                },
-                onAuxChange = { slot, pressed ->
-                    controller.setSkillPressed(slot.keycode, pressed)
-                },
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
+            // 2-b. 보조 버튼 바 (세로 모드: 하단 도크 바로 위 1줄 슬림 바 / 가로 모드: 드래그 가능 2x3 바)
+            if (isPortraitScreen) {
+                val auxSlots = remember(config) { config.buildAuxSlots() }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 52.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0x550F172A))
+                        .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    auxSlots.forEach { slot ->
+                        RadialSkillButton(
+                            slot = slot,
+                            diameterDp = 38f,
+                            editMode = editMode,
+                            touchFeedbackAlpha = config.touchFeedbackAlpha,
+                            onPressChanged = { pressed ->
+                                controller.setSkillPressed(slot.keycode, pressed)
+                            },
+                        )
+                    }
+                }
+            } else {
+                DraggableAuxActionBar(
+                    config = config,
+                    editMode = editMode,
+                    onMove = { newEndDp, newBottomDp ->
+                        val next = config.copy(
+                            auxBarEndDp = newEndDp.coerceIn(8f, 600f),
+                            auxBarBottomDp = newBottomDp.coerceIn(8f, 360f),
+                        )
+                        config = next
+                    },
+                    onMoveFinished = {
+                        GenshinTouchConfigStore.save(context, config)
+                    },
+                    onAuxChange = { slot, pressed ->
+                        controller.setSkillPressed(slot.keycode, pressed)
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
         }
 
         // 3. 상단 컴팩트 제어 칩 + 메뉴 / 캘리브레이션 패널

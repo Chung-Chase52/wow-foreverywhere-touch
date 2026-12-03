@@ -12,12 +12,70 @@ local DEFAULTS = {
     polestarScale = 0.72,
     mobileUiScale = 0.75,
     pcUiScale = 0.95,
+    -- 세로 풀스크린 전용 별도 프로필 (가로 모드 설정과 완전 분리)
+    portraitMainSize = 58,
+    portraitSubSize = 40,
+    portraitScale = 1.0,
+    portraitPolestarScale = 0.70,
+    portraitMobileUiScale = 0.64,
+    portraitPcUiScale = 0.64,
     extraSlots = 0,
     maxFps = 45,
     renderScale = 0.85,
     hideDefaultBar = false,
     moveQuestLeft = true,
 }
+
+local function IsPortraitMode()
+    local w = (GetScreenWidth and GetScreenWidth()) or (UIParent and UIParent:GetWidth()) or 1
+    local h = (GetScreenHeight and GetScreenHeight()) or (UIParent and UIParent:GetHeight()) or 0
+    return h > w
+end
+
+local PORTRAIT_KEY_MAP = {
+    mainSize = "portraitMainSize",
+    subSize = "portraitSubSize",
+    scale = "portraitScale",
+    polestarScale = "portraitPolestarScale",
+    positions = "portraitPositions",
+    mobileUiScale = "portraitMobileUiScale",
+    pcUiScale = "portraitPcUiScale",
+}
+
+local function ModeKey(key)
+    if IsPortraitMode() and PORTRAIT_KEY_MAP[key] then
+        return PORTRAIT_KEY_MAP[key]
+    end
+    return key
+end
+
+local function DefaultPortraitButtonPositions()
+    -- 하단 커스텀 도크(0~48) + 1줄 보조바(52~96) 바로 위 우측 엄지 영역에 배치
+    local ax, ay, r = -54, 148, 82
+    local angles = { 0, 6, 28, 50, 72, 94 }
+    local pos = {}
+    for i = 1, 6 do
+        if i == 1 then
+            pos[i] = { x = ax, y = ay }
+        else
+            local rad = math.rad(angles[i])
+            pos[i] = {
+                x = math.floor(ax - r * math.cos(rad) + 0.5),
+                y = math.floor(ay + r * math.sin(rad) + 0.5),
+            }
+        end
+    end
+    local r2 = 122
+    local extraAngles = { 8, 26, 44, 62, 80, 98 }
+    for j = 1, 6 do
+        local rad = math.rad(extraAngles[j])
+        pos[6 + j] = {
+            x = math.floor(ax - r2 * math.cos(rad) + 0.5),
+            y = math.floor(ay + r2 * math.sin(rad) + 0.5),
+        }
+    end
+    return pos
+end
 
 -- 기본 부채꼴 1~6 + 추가 자유 슬롯 7~12 초기 좌표 (BOTTOMRIGHT 기준, 각 버튼 개별 자유 드래그 저장)
 local function DefaultButtonPositions()
@@ -106,6 +164,20 @@ local function ApplyDefaults()
         for i = 1, MAX_SLOTS do
             if type(GenshinTouchBarDB.positions[i]) ~= "table" then
                 GenshinTouchBarDB.positions[i] = defPos[i]
+            end
+        end
+    end
+    if GenshinTouchBarDB.portraitPolestarScale == 0.56 then
+        GenshinTouchBarDB.portraitPolestarScale = 0.70
+    end
+    if type(GenshinTouchBarDB.portraitPositions) ~= "table"
+        or (type(GenshinTouchBarDB.portraitPositions[1]) == "table" and (GenshinTouchBarDB.portraitPositions[1].y == 52 or GenshinTouchBarDB.portraitPositions[1].y == 152)) then
+        GenshinTouchBarDB.portraitPositions = DefaultPortraitButtonPositions()
+    else
+        local defPPos = DefaultPortraitButtonPositions()
+        for i = 1, MAX_SLOTS do
+            if type(GenshinTouchBarDB.portraitPositions[i]) ~= "table" then
+                GenshinTouchBarDB.portraitPositions[i] = defPPos[i]
             end
         end
     end
@@ -348,12 +420,17 @@ local function UpdateButtonVisual(btn)
     end
 end
 
+local UpdatePortraitBottomDock
+
 local function UpdateAllVisuals()
     for _, btn in ipairs(buttons) do
         UpdateButtonVisual(btn)
     end
     if configToggleBtn and configToggleBtn.label then
         configToggleBtn.label:SetText(unlocked and "고정하기" or ("SET " .. CurrentPage() .. " ⚙"))
+    end
+    if UpdatePortraitBottomDock then
+        UpdatePortraitBottomDock()
     end
 end
 
@@ -429,12 +506,16 @@ local function ApplyQuestAndPolestarLayout()
         for _, qName in ipairs({ "ObjectiveTrackerFrame", "QuestWatchFrame" }) do
             SuppressQuestFrame(_G[qName], false)
         end
-        local ps = db.polestarScale or 0.72
+        local ps = db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.56 or 0.72)
         if polestar.SetScale then
             pcall(polestar.SetScale, polestar, ps)
         end
         polestar:ClearAllPoints()
-        polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 12, -14)
+        if IsPortraitMode() then
+            polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -54)
+        else
+            polestar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 12, -14)
+        end
         return
     end
 
@@ -443,6 +524,182 @@ local function ApplyQuestAndPolestarLayout()
     if qf and qf.ClearAllPoints then
         qf:ClearAllPoints()
         qf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 18, -110)
+    end
+end
+
+local buffAnchorHooked = false
+local portraitDockFrame = nil
+local portraitFormButtons = {}
+
+local function PositionPortraitBuffs()
+    if not IsPortraitMode() or InCombatLockdown() then return end
+    local bf = _G["BuffFrame"]
+    local mm = _G["MinimapCluster"]
+    if bf and bf.ClearAllPoints then
+        if bf.SetScale then pcall(bf.SetScale, bf, 0.72) end
+        pcall(bf.ClearAllPoints, bf)
+        if mm then
+            pcall(bf.SetPoint, bf, "TOPRIGHT", mm, "BOTTOMRIGHT", -4, -18)
+        else
+            pcall(bf.SetPoint, bf, "TOPRIGHT", UIParent, "TOPRIGHT", -8, -230)
+        end
+    end
+end
+
+UpdatePortraitBottomDock = function()
+    if not portraitDockFrame then return end
+    if not IsPortraitMode() then
+        portraitDockFrame:Hide()
+        return
+    end
+    portraitDockFrame:Show()
+    local numForms = (GetNumShapeshiftForms and GetNumShapeshiftForms()) or 0
+    for i = 1, 4 do
+        local fb = portraitFormButtons[i]
+        if fb then
+            if i <= numForms and GetShapeshiftFormInfo then
+                local icon, active, _, spellId = GetShapeshiftFormInfo(i)
+                if icon and fb.icon then
+                    fb.icon:SetTexture(icon)
+                end
+                if fb.activeBorder then
+                    if active then fb.activeBorder:Show() else fb.activeBorder:Hide() end
+                end
+                if not InCombatLockdown() then
+                    local spellName = spellId and GetSpellInfo and GetSpellInfo(spellId)
+                    if spellName then
+                        fb:SetAttribute("type", "macro")
+                        fb:SetAttribute("macrotext", "/cast " .. spellName)
+                    end
+                    fb:Show()
+                end
+            else
+                if not InCombatLockdown() then fb:Hide() end
+            end
+        end
+    end
+end
+
+local function EnsurePortraitBottomDock()
+    if portraitDockFrame then return portraitDockFrame end
+    local dock = CreateFrame("Frame", "GenshinPortraitDock", UIParent, "BackdropTemplate")
+    dock:SetHeight(44)
+    dock:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 4)
+    dock:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -4, 4)
+    dock:SetFrameStrata("MEDIUM")
+    dock:SetFrameLevel(25)
+    if dock.SetBackdrop then
+        dock:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        if dock.SetBackdropColor then dock:SetBackdropColor(0.05, 0.07, 0.12, 0.88) end
+        if dock.SetBackdropBorderColor then dock:SetBackdropBorderColor(0.82, 0.68, 0.34, 0.65) end
+    end
+
+    -- 좌측: 변신 / 태세 4칸 (드루이드 곰·물개·표범·치타 등 원탭 전환)
+    for i = 1, 4 do
+        local fb = CreateFrame("Button", "GenshinPortraitFormBtn" .. i, dock, "SecureActionButtonTemplate")
+        fb:SetSize(34, 34)
+        fb:SetPoint("LEFT", dock, "LEFT", 8 + (i - 1) * 40, 0)
+        fb:RegisterForClicks("AnyUp", "AnyDown")
+
+        local bg = fb:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(fb)
+        bg:SetColorTexture(0.12, 0.15, 0.22, 0.9)
+
+        local tex = fb:CreateTexture(nil, "ARTWORK")
+        tex:SetPoint("TOPLEFT", fb, "TOPLEFT", 2, -2)
+        tex:SetPoint("BOTTOMRIGHT", fb, "BOTTOMRIGHT", -2, 2)
+        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        fb.icon = tex
+
+        local activeBorder = fb:CreateTexture(nil, "OVERLAY")
+        activeBorder:SetAllPoints(fb)
+        activeBorder:SetColorTexture(0.22, 0.74, 0.97, 0.45)
+        activeBorder:Hide()
+        fb.activeBorder = activeBorder
+
+        fb:Hide()
+        portraitFormButtons[i] = fb
+    end
+
+    -- 우측: 모바일 MMORPG 스타일 5개 핵심 시스템 버튼 (가방 · 캐릭 · 스킬 · 퀘스트 · 메뉴)
+    local sysButtons = {
+        { label = "메뉴",   fn = function() if ToggleGameMenu then ToggleGameMenu() end end },
+        { label = "퀘스트", fn = function() if ToggleQuestLog then ToggleQuestLog() end end },
+        { label = "스킬",   fn = function() if ToggleSpellBook then ToggleSpellBook(BOOKTYPE_SPELL or "spell") end end },
+        { label = "캐릭",   fn = function() if ToggleCharacter then ToggleCharacter("PaperDollFrame") end end },
+        { label = "가방",   fn = function() if ToggleAllBags then ToggleAllBags() elseif OpenAllBags then OpenAllBags() end end },
+    }
+    for idx, item in ipairs(sysButtons) do
+        local sb = CreateFrame("Button", "GenshinPortraitSysBtn" .. idx, dock, "UIPanelButtonTemplate")
+        sb:SetSize(46, 30)
+        sb:SetPoint("RIGHT", dock, "RIGHT", -8 - (idx - 1) * 50, 0)
+        sb:SetText(item.label)
+        sb:SetScript("OnClick", item.fn)
+    end
+
+    dock:Hide()
+    portraitDockFrame = dock
+    return dock
+end
+
+-- 세로 풀스크린 전용 HUD 배치 (가로 모드에서는 절대 호출하지 않아 기존 배치 100% 유지)
+-- 주의: MainMenuBar / MultiBarBottomLeft 등 보호 프레임은 절대 Show/Hide/SetScale 하지 않음.
+local function ApplyPortraitHudLayout()
+    if not IsPortraitMode() then
+        if portraitDockFrame then portraitDockFrame:Hide() end
+        return
+    end
+    if InCombatLockdown() then return end
+
+    EnsurePortraitBottomDock()
+    UpdatePortraitBottomDock()
+
+    local minimap = _G["MinimapCluster"]
+    if minimap and minimap.ClearAllPoints then
+        if minimap.SetScale then pcall(minimap.SetScale, minimap, 0.72) end
+        pcall(minimap.ClearAllPoints, minimap)
+        pcall(minimap.SetPoint, minimap, "TOPRIGHT", UIParent, "TOPRIGHT", -4, -50)
+    end
+
+    PositionPortraitBuffs()
+    if not buffAnchorHooked and hooksecurefunc and _G["BuffFrame_UpdateAllBuffAnchors"] then
+        buffAnchorHooked = true
+        hooksecurefunc("BuffFrame_UpdateAllBuffAnchors", PositionPortraitBuffs)
+    end
+
+    local navArrow = _G["PolestarNavArrow"]
+    if navArrow and navArrow.ClearAllPoints then
+        if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, 0.72) end
+        pcall(navArrow.ClearAllPoints, navArrow)
+        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -60)
+    end
+
+    local playerFrame = _G["PlayerFrame"]
+    if playerFrame and playerFrame.ClearAllPoints then
+        if playerFrame.SetScale then pcall(playerFrame.SetScale, playerFrame, 0.76) end
+        if playerFrame.SetUserPlaced then pcall(playerFrame.SetUserPlaced, playerFrame, true) end
+        pcall(playerFrame.ClearAllPoints, playerFrame)
+        pcall(playerFrame.SetPoint, playerFrame, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 360)
+    end
+
+    local targetFrame = _G["TargetFrame"]
+    if targetFrame and targetFrame.ClearAllPoints then
+        if targetFrame.SetScale then pcall(targetFrame.SetScale, targetFrame, 0.76) end
+        if targetFrame.SetUserPlaced then pcall(targetFrame.SetUserPlaced, targetFrame, true) end
+        pcall(targetFrame.ClearAllPoints, targetFrame)
+        pcall(targetFrame.SetPoint, targetFrame, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -8, 360)
+    end
+
+    local chat1 = _G["ChatFrame1"]
+    if chat1 and chat1.ClearAllPoints then
+        if chat1.SetUserPlaced then pcall(chat1.SetUserPlaced, chat1, true) end
+        if chat1.SetSize then pcall(chat1.SetSize, chat1, 320, 76) end
+        pcall(chat1.ClearAllPoints, chat1)
+        pcall(chat1.SetPoint, chat1, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 8, 250)
     end
 end
 
@@ -457,6 +714,7 @@ local function StartQuestieSuppressionWatcher()
     questWatcherTicker = C_Timer.NewTicker(2.0, function(ticker)
         ticks = ticks + 1
         ApplyQuestAndPolestarLayout()
+        ApplyPortraitHudLayout()
         local qbf = _G["Questie_BaseFrame"]
         if (qbf and not qbf:IsShown() and hookedQuestFrames[qbf]) or ticks >= 12 then
             ticker:Cancel()
@@ -472,6 +730,19 @@ local function ApplyDefaultBarVisibility()
     for _, capName in ipairs({ "MainMenuBarLeftEndCap", "MainMenuBarRightEndCap" }) do
         local cap = _G[capName]
         if cap and cap.SetAlpha then pcall(cap.SetAlpha, cap, 0) end
+    end
+    -- 세로 모드에서는 1024px 가로형 블리자드 하단 바가 화면을 넘치므로 SetAlpha(0)으로만 투명 처리하고
+    -- 커스텀 세로 하단 도크(GenshinPortraitDock)를 사용한다. 가로 모드에서는 alpha=1로 100% 복원한다.
+    local barAlpha = IsPortraitMode() and 0 or 1
+    for _, barName in ipairs({
+        "MainMenuBar",
+        "MainMenuBarArtFrame",
+        "MultiBarBottomLeft",
+        "MultiBarBottomRight",
+        "StanceBarFrame",
+    }) do
+        local bar = _G[barName]
+        if bar and bar.SetAlpha then pcall(bar.SetAlpha, bar, barAlpha) end
     end
 end
 
@@ -536,7 +807,9 @@ end
 
 local function ApplyModeUiScale()
     if not db then return end
-    local targetScale = pcMode and (db.pcUiScale or 0.95) or (db.mobileUiScale or 0.75)
+    local uiKey = ModeKey(pcMode and "pcUiScale" or "mobileUiScale")
+    local fallback = IsPortraitMode() and 0.64 or (pcMode and 0.95 or 0.75)
+    local targetScale = db[uiKey] or fallback
     SetCVarIfChanged("useUiScale", "1")
     SetCVarIfChanged("uiScale", string.format("%.2f", targetScale))
 end
@@ -572,11 +845,15 @@ local function ApplyLayoutAndBindings()
     ClearOverrideBindings(bindingOwner)
 
     local activeCount = ActiveSlotCount()
+    local curMainSize = db[ModeKey("mainSize")]
+    local curSubSize = db[ModeKey("subSize")]
+    local curScale = db[ModeKey("scale")]
+    local curPositions = db[ModeKey("positions")]
     for i, spec in ipairs(SLOTS) do
         local btn = buttons[i]
-        local size = spec.isMain and db.mainSize or db.subSize
-        local p = db.positions[i]
-        btn:SetScale(db.scale)
+        local size = spec.isMain and curMainSize or curSubSize
+        local p = curPositions[i]
+        btn:SetScale(curScale)
         btn:SetSize(size, size)
         btn:ClearAllPoints()
         btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", p.x, p.y)
@@ -609,6 +886,7 @@ local function ApplyLayoutAndBindings()
 
     ApplyDefaultBarVisibility()
     ApplyQuestAndPolestarLayout()
+    ApplyPortraitHudLayout()
     UpdateAllVisuals()
     UpdateNormalizedSync()
 end
@@ -1218,13 +1496,15 @@ local function ToggleConfigFrame()
         local valueTexts = {}
 
         local function RefreshLabels()
-            valueTexts.mainSize:SetText("메인 크기: " .. db.mainSize)
-            valueTexts.subSize:SetText("서브 크기: " .. db.subSize)
-            valueTexts.scale:SetText(string.format("전체 스케일: %.2f", db.scale))
-            valueTexts.polestarScale:SetText(string.format("폴스타 크기: %.2f", db.polestarScale or 0.72))
+            local prefix = IsPortraitMode() and "[세로] " or ""
+            valueTexts.mainSize:SetText(prefix .. "메인 크기: " .. db[ModeKey("mainSize")])
+            valueTexts.subSize:SetText(prefix .. "서브 크기: " .. db[ModeKey("subSize")])
+            valueTexts.scale:SetText(string.format("%s전체 스케일: %.2f", prefix, db[ModeKey("scale")]))
+            valueTexts.polestarScale:SetText(string.format("%s폴스타 크기: %.2f", prefix, db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.56 or 0.72)))
             valueTexts.extraSlots:SetText(string.format("추가 칸 수: +%d (총 %d칸)", db.extraSlots or 0, ActiveSlotCount()))
-            local curUiScale = pcMode and (db.pcUiScale or 0.95) or (db.mobileUiScale or 0.75)
-            valueTexts.uiScale:SetText(string.format("%s UI 크기: %.2f", pcMode and "PC" or "모바일", curUiScale))
+            local curUiKey = ModeKey(pcMode and "pcUiScale" or "mobileUiScale")
+            local curUiScale = db[curUiKey] or (IsPortraitMode() and 0.64 or (pcMode and 0.95 or 0.75))
+            valueTexts.uiScale:SetText(string.format("%s%s UI 크기: %.2f", prefix, pcMode and "PC" or "모바일", curUiScale))
             if f.lockBtn then
                 f.lockBtn:SetText(unlocked and "고정 모드로 전환" or "위치 수정 모드 (버튼 드래그)")
             end
@@ -1243,7 +1523,8 @@ local function ToggleConfigFrame()
             minus:SetPoint("TOPRIGHT", f, "TOPRIGHT", -66, yOff + 5)
             minus:SetText("-")
             minus:SetScript("OnClick", function()
-                db[key] = math.max(minVal, math.floor((db[key] - delta) * 100 + 0.5) / 100)
+                local k = ModeKey(key)
+                db[k] = math.max(minVal, math.floor((db[k] - delta) * 100 + 0.5) / 100)
                 ApplyLayoutAndBindings()
                 RefreshLabels()
             end)
@@ -1253,16 +1534,17 @@ local function ToggleConfigFrame()
             plus:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, yOff + 5)
             plus:SetText("+")
             plus:SetScript("OnClick", function()
-                db[key] = math.min(maxVal, math.floor((db[key] + delta) * 100 + 0.5) / 100)
+                local k = ModeKey(key)
+                db[k] = math.min(maxVal, math.floor((db[k] + delta) * 100 + 0.5) / 100)
                 ApplyLayoutAndBindings()
                 RefreshLabels()
             end)
         end
 
-        AddAdjustRow(-48,  "mainSize",       4,    56,   140)
-        AddAdjustRow(-82,  "subSize",        4,    40,   110)
+        AddAdjustRow(-48,  "mainSize",       4,    40,   140)
+        AddAdjustRow(-82,  "subSize",        4,    30,   110)
         AddAdjustRow(-116, "scale",          0.05, 0.6,  1.8)
-        AddAdjustRow(-150, "polestarScale",  0.04, 0.45, 1.2)
+        AddAdjustRow(-150, "polestarScale",  0.04, 0.40, 1.2)
         AddAdjustRow(-184, "extraSlots",     1,    0,    6)
 
         -- 현재 모드(PC / 모바일) 전용 UI 전체 크기 (하단 스킬바 포함, Taint 0% 공식 uiScale CVar)
@@ -1275,7 +1557,7 @@ local function ToggleConfigFrame()
         uiScaleMinus:SetPoint("TOPRIGHT", f, "TOPRIGHT", -66, -213)
         uiScaleMinus:SetText("-")
         uiScaleMinus:SetScript("OnClick", function()
-            local key = pcMode and "pcUiScale" or "mobileUiScale"
+            local key = ModeKey(pcMode and "pcUiScale" or "mobileUiScale")
             db[key] = math.max(0.60, math.floor(((db[key] or 0.85) - 0.05) * 100 + 0.5) / 100)
             ApplyModeUiScale()
             RefreshLabels()
@@ -1286,7 +1568,7 @@ local function ToggleConfigFrame()
         uiScalePlus:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -213)
         uiScalePlus:SetText("+")
         uiScalePlus:SetScript("OnClick", function()
-            local key = pcMode and "pcUiScale" or "mobileUiScale"
+            local key = ModeKey(pcMode and "pcUiScale" or "mobileUiScale")
             db[key] = math.min(1.15, math.floor(((db[key] or 0.85) + 0.05) * 100 + 0.5) / 100)
             ApplyModeUiScale()
             RefreshLabels()
@@ -1342,7 +1624,11 @@ local function ToggleConfigFrame()
         resetBtn:SetText("초기화")
         resetBtn:SetScript("OnClick", function()
             for k, v in pairs(DEFAULTS) do db[k] = v end
-            db.positions = DefaultButtonPositions()
+            if IsPortraitMode() then
+                db.portraitPositions = DefaultPortraitButtonPositions()
+            else
+                db.positions = DefaultButtonPositions()
+            end
             SetUnlocked(false)
             ApplyLayoutAndBindings()
             RefreshLabels()
@@ -1538,12 +1824,14 @@ local function CreateRadialButtons()
                 local sc = btn:GetEffectiveScale() / UIParent:GetEffectiveScale()
                 local rx = (cx * sc) - pr
                 local ry = (cy * sc) - pb
-                db.positions[i] = {
-                    x = math.floor(rx / db.scale + 0.5),
-                    y = math.floor(ry / db.scale + 0.5),
+                local posTable = db[ModeKey("positions")]
+                local curScale = db[ModeKey("scale")]
+                posTable[i] = {
+                    x = math.floor(rx / curScale + 0.5),
+                    y = math.floor(ry / curScale + 0.5),
                 }
                 btn:ClearAllPoints()
-                btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", db.positions[i].x, db.positions[i].y)
+                btn:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", posTable[i].x, posTable[i].y)
                 UpdateNormalizedSync()
             end
         end)
@@ -1766,6 +2054,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_ENTERING_WORLD" then
         EnsureGamepadEnabled()
         ApplyGameplayAndGraphicsCVars()
+        ApplyModeUiScale()
         ApplyLayoutAndBindings()
         StartQuestieSuppressionWatcher()
         SetupWorldMapNavButtons()
@@ -1809,6 +2098,7 @@ SlashCmdList["GENSHINTOUCHBAR"] = function(msg)
     elseif cmd == "reset" then
         for k, v in pairs(DEFAULTS) do db[k] = v end
         db.positions = DefaultButtonPositions()
+        db.portraitPositions = DefaultPortraitButtonPositions()
         SetUnlocked(false)
         ApplyLayoutAndBindings()
         print("|cff38bdf8[GenshinTouchBar]|r 기본값으로 초기화되었습니다.")

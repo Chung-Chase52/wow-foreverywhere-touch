@@ -486,4 +486,28 @@ _G.GenshinTouchBarPcOffBtn:Click()
 assert_eq(_G.GenshinTouchBarBtn1._alpha, 1, "PC mode OFF should restore radial buttons alpha=1")
 assert_eq(cvarStore["uiScale"], "0.75", "PC mode OFF should restore mobileUiScale")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (17/17).")
+-- 9) Portrait Mode uses separate portrait profile + custom bottom dock without tainting MainMenuBar
+_G.GetScreenWidth = function() return 652 end
+_G.GetScreenHeight = function() return 1414 end
+_G.MinimapCluster = MakeFrame("Frame", "MinimapCluster", _G.UIParent)
+_G.BuffFrame = MakeFrame("Frame", "BuffFrame", _G.UIParent)
+_G.PlayerFrame = MakeFrame("Frame", "PlayerFrame", _G.UIParent)
+_G.TargetFrame = MakeFrame("Frame", "TargetFrame", _G.UIParent)
+_G.ChatFrame1 = MakeFrame("Frame", "ChatFrame1", _G.UIParent)
+local savedLandscapeMain = GenshinTouchBarDB.mainSize
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert_eq(cvarStore["uiScale"], "0.64", "Portrait mode should apply portrait uiScale on login")
+assert_true(_G.GenshinPortraitDock and _G.GenshinPortraitDock:IsShown(), "Portrait custom bottom dock should be shown")
+assert_eq(_G.MainMenuBar._alpha, 0, "Portrait mode should fade MainMenuBar via SetAlpha(0) only")
+assert_eq(#protectedViolations, 0, "Portrait mode must NOT call Show/Hide/SetScale on MainMenuBar")
+assert_eq(GenshinTouchBarDB.mainSize, savedLandscapeMain, "Landscape mainSize must remain untouched in portrait mode")
+
+-- Return to Landscape Mode -> hides portrait dock & restores MainMenuBar alpha=1
+_G.GetScreenWidth = function() return 1414 end
+_G.GetScreenHeight = function() return 652 end
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert_true(not _G.GenshinPortraitDock:IsShown(), "Landscape mode must hide portrait custom bottom dock")
+assert_eq(_G.MainMenuBar._alpha, 1, "Landscape mode must restore MainMenuBar alpha=1")
+assert_eq(cvarStore["uiScale"], "0.75", "Landscape mode must restore mobileUiScale")
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (18/18).")
