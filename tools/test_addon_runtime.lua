@@ -580,4 +580,36 @@ assert_eq(om.windowScale, 1, "Landscape mode must restore the user's OpenMap map
 assert_eq(om.window[1], "TOPLEFT", "Landscape mode must restore the user's OpenMap map position")
 assert_eq(GenshinTouchBarDB.portraitOpenMapBackup, nil, "OpenMap backup must be cleared after restore")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (23/23).")
+-- 11) Runtime rotation: CTRL-NUMPADDIVIDE flips the game window between landscape and portrait
+local overrideClicks = {}
+_G.SetOverrideBindingClick = function(_, _, key, btnName) overrideClicks[key] = btnName end
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert_eq(overrideClicks["CTRL-NUMPADDIVIDE"], "GenshinTouchBarRotateBtn", "CTRL-NUMPADDIVIDE must click the rotate button")
+assert_eq(overrideClicks["NUMPADDIVIDE"], "GenshinTouchBarChatOpenBtn", "Plain NUMPADDIVIDE must keep opening chat")
+cvarStore["gxWindowedResolution"] = "1414x652"
+local winW, winH, sizeCalls, pendingTimers = 1414, 652, {}, {}
+_G.GetPhysicalScreenSize = function() return winW, winH end
+_G.C_VideoOptions = { SetGameWindowSize = function(w, h) table.insert(sizeCalls, w .. "x" .. h) end }
+_G.UpdateWindow = function() end
+local realTimer = _G.C_Timer
+_G.C_Timer = { NewTicker = realTimer.NewTicker, After = function(_, fn) table.insert(pendingTimers, fn) end }
+local function RunTimers()
+    while #pendingTimers > 0 do table.remove(pendingTimers, 1)() end
+end
+_G.GenshinTouchBarRotateBtn:Click()
+assert_eq(sizeCalls[1], "652x1414", "Rotate from landscape must ask for a portrait window")
+winW, winH = 652, 1414
+RunTimers()
+assert_eq(#sizeCalls, 1, "A window that landed right must not be resized again")
+sizeCalls = {}
+_G.GenshinTouchBarRotateBtn:Click()
+assert_eq(sizeCalls[1], "1414x652", "Rotate from portrait must ask for a landscape window")
+winW, winH = 1414, 694 -- the game landed 42 px off
+RunTimers()
+assert_eq(sizeCalls[2], "1414x650", "A missed size must step off the size first")
+assert_eq(sizeCalls[3], "1414x652", "A missed size must be asked for again")
+assert_true(#sizeCalls <= 7, "Size retries must stop")
+_G.C_Timer = realTimer
+assert_eq(reloadCount, 0, "Rotating must not reload the UI")
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (24/24).")

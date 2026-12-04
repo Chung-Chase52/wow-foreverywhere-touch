@@ -75,7 +75,7 @@ object GenshinTouchSync {
         val isFullscreen = xServer?.renderer?.isFullscreen == true
         if (screenInfo != null && !isFullscreen) {
             val vt = ViewTransformation()
-            vt.update(viewW.toInt(), viewH.toInt(), screenInfo.width.toInt(), screenInfo.height.toInt())
+            vt.update(viewW.toInt(), viewH.toInt(), screenInfo.width.toInt(), screenInfo.height.toInt(), xServer?.viewCrop)
             renderOffsetX = vt.viewOffsetX.toFloat()
             renderOffsetY = vt.viewOffsetY.toFloat()
             renderW = vt.viewWidth.toFloat().coerceAtLeast(1f)

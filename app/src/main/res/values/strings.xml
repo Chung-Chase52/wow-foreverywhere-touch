@@ -1168,6 +1168,7 @@
     <string name="genshin_touch_pc_mode">PC Mode</string>
     <string name="genshin_touch_orientation_portrait">Portrait</string>
     <string name="genshin_touch_orientation_landscape">Landscape</string>
+    <string name="genshin_touch_rotate_screen">Rotate screen</string>
     <string name="genshin_touch_launch_portrait_on">Launch in Portrait Fullscreen: ON</string>
     <string name="genshin_touch_launch_portrait_off">Launch in Portrait Fullscreen: OFF (Landscape)</string>
     <string name="genshin_touch_chat">Chat</string>

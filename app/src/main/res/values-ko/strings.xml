@@ -723,6 +723,7 @@
     <string name="genshin_touch_pc_mode">PC 모드</string>
     <string name="genshin_touch_orientation_portrait">세로 모드</string>
     <string name="genshin_touch_orientation_landscape">가로 모드</string>
+    <string name="genshin_touch_rotate_screen">화면 회전</string>
     <string name="genshin_touch_launch_portrait_on">세로 풀스크린으로 시작: 켜짐</string>
     <string name="genshin_touch_launch_portrait_off">세로 풀스크린으로 시작: 꺼짐 (가로)</string>
     <string name="genshin_touch_chat">채팅</string>

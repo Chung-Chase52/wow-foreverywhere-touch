@@ -1053,6 +1053,7 @@ internal fun prepareLaunch(
     check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
     try {
         ensureGameConfig(gameRoot, product, screenSize)
+        forceWindowedForRotation(gameRoot, product)
         syncBundledAddons(context, File(gameRoot, product.flavorDir))
     } catch (e: Exception) {
         if (e.isPermissionDenied()) throw StorageAccessDeniedException(e)
@@ -1084,7 +1085,11 @@ internal fun prepareLaunch(
     val containerManager = ContainerManager(context)
     val launchGpu = app.gamenative.wow.GraphicsDrivers.applyTo(context, gpu)
     Timber.i("Graphics driver: ${launchGpu.driver}${if (launchGpu.driver != gpu.driver) " (picked in Settings)" else ""}")
-    val config = containerConfig(gameRoot, product, launchGpu, screenSize)
+    // A square screen holds the game window in either orientation. The game starts its
+    // window centered and keeps the top-left corner when it turns, so the side is 2 * long - short, plus the frame.
+    val sides = screenSize.split("x").mapNotNull { it.toIntOrNull() }
+    val squareSide = if (sides.size == 2) (2 * sides.max() - sides.min() + 64) / 2 * 2 else null
+    val config = containerConfig(gameRoot, product, launchGpu, squareSide?.let { "${it}x$it" } ?: screenSize)
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         onStatus(context.getString(R.string.fw_creating_prefix))
@@ -1251,6 +1256,14 @@ private fun ensureGameConfig(root: File, product: WowProduct, screenSize: String
     ) ?: return
     configWtf.parentFile?.mkdirs()
     configWtf.writeText(updated.joinToString("\n") + "\n")
+}
+
+// Runtime rotation needs a plain window, sized by gxWindowedResolution, inside the square screen.
+private fun forceWindowedForRotation(root: File, product: WowProduct) {
+    val configWtf = File(File(root, product.flavorDir), "WTF/Config.wtf")
+    val lines = configWtf.takeIf { it.exists() }?.readLines() ?: return
+    val next = lines.filterNot { it.startsWith("SET gxMaximize ", ignoreCase = true) } + "SET gxMaximize \"0\""
+    if (next != lines) configWtf.writeText(next.joinToString("\n") + "\n")
 }
 
 /**

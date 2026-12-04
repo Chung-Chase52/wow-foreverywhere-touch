@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +39,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -252,6 +255,55 @@ fun GenshinTouchOverlay(
         if (app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait) {
             (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        // Runtime rotation follows the phone's sensor.
+        (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+    }
+
+    // The rotate button turns the screen to the other orientation and holds it there.
+    fun turnScreen() {
+        (context as? Activity)?.requestedOrientation = if (isPortrait) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    // A turn held by the rotate button goes back to following the sensor once the phone
+    // itself is held that way, so turning the phone works again.
+    DisposableEffect(Unit) {
+        val listener = object : android.view.OrientationEventListener(context) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                val activity = context as? Activity ?: return
+                val heldPortrait = degrees <= 30 || degrees >= 330 || degrees in 150..210
+                val heldLandscape = degrees in 60..120 || degrees in 240..300
+                val matches = when (activity.requestedOrientation) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> heldPortrait
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> heldLandscape
+                    else -> false
+                }
+                if (matches) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+        onDispose { listener.disable() }
+    }
+
+    // When the view and the game window face different ways, ask the addon to turn the window.
+    val currentIsPortrait by rememberUpdatedState(isPortrait)
+    LaunchedEffect(Unit) {
+        var lastSent = 0L
+        while (true) {
+            delay(1000L)
+            if (app.gamenative.wow.PipState.active) continue
+            val crop = xServerProvider()?.viewCrop ?: continue
+            val gamePortrait = crop[3] > crop[2]
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (gamePortrait != currentIsPortrait && now - lastSent > 4000L) {
+                lastSent = now
+                controller.tapCtrlKey(com.winlator.xserver.XKeycode.KEY_KP_DIVIDE)
+            }
+        }
     }
 
     // 게임 시작 시 1회만 SavedVariables에서 자동 맞춤 수행 (평소 주기적 디스크 폴링 제거로 배터리·발열 절감)
@@ -302,6 +354,8 @@ fun GenshinTouchOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // Nothing over the game in picture-in-picture.
+            .graphicsLayer { alpha = if (app.gamenative.wow.PipState.active) 0f else 1f }
             .onSizeChanged { size ->
                 rootWidthPx = size.width.toFloat()
                 rootHeightPx = size.height.toFloat()
@@ -598,6 +652,15 @@ fun GenshinTouchOverlay(
                                         portraitControlsExpanded = false
                                     },
                                 )
+                                OverlayChip(
+                                    text = stringResource(R.string.genshin_touch_rotate_screen),
+                                    icon = androidx.compose.material.icons.Icons.Default.ScreenRotation,
+                                    active = false,
+                                    onClick = {
+                                        turnScreen()
+                                        portraitControlsExpanded = false
+                                    },
+                                )
                                 if (externalMouseConnected) {
                                     OverlayChip(
                                         text = stringResource(R.string.genshin_touch_pc_mode),
@@ -664,6 +727,12 @@ fun GenshinTouchOverlay(
                                         pendingReloadSyncToken++
                                     }
                                 },
+                            )
+                            OverlayChip(
+                                text = stringResource(R.string.genshin_touch_rotate_screen),
+                                icon = androidx.compose.material.icons.Icons.Default.ScreenRotation,
+                                active = false,
+                                onClick = { turnScreen() },
                             )
                             if (externalMouseConnected) {
                                 OverlayChip(
@@ -1336,6 +1405,7 @@ private fun OverlayChip(
     text: String,
     active: Boolean,
     onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
     Box(
         modifier = Modifier
@@ -1351,12 +1421,21 @@ private fun OverlayChip(
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                imageVector = icon,
+                contentDescription = text,
+                tint = Color.White,
+                modifier = Modifier.size(15.dp),
+            )
+        } else {
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

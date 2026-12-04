@@ -131,6 +131,45 @@ local configToggleBtn
 local pcOnTriggerBtn
 local pcOffTriggerBtn
 local chatOpenTriggerBtn
+-- Runtime rotation: the app sends CTRL-NUMPADDIVIDE when the phone and the game window face different ways.
+local rotateTriggerBtn
+local rotateLong, rotateShort
+
+local function CaptureRotateSize()
+    local res = GetCVar and GetCVar("gxWindowedResolution")
+    local w, h = tostring(res or ""):match("^(%d+)x(%d+)$")
+    w, h = tonumber(w), tonumber(h)
+    if w and h and w > 0 and h > 0 then
+        rotateLong, rotateShort = math.max(w, h), math.min(w, h)
+    end
+end
+
+-- The game sometimes lands a few pixels off (seen: 1414x694 for 1414x652 after portrait) and skips a size it thinks
+-- it already has, so a miss is fixed by stepping off the size and back.
+local function ApplyWindowSize(w, h, attempt)
+    C_VideoOptions.SetGameWindowSize(w, h)
+    UpdateWindow()
+    attempt = attempt or 0
+    if attempt >= 2 or not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(0.5, function()
+        local pw, ph = GetPhysicalScreenSize()
+        if pw == w and ph == h then return end
+        C_VideoOptions.SetGameWindowSize(w, h - 2)
+        UpdateWindow()
+        C_Timer.After(0.3, function() ApplyWindowSize(w, h, attempt + 1) end)
+    end)
+end
+
+local function ToggleWindowOrientation()
+    if not rotateLong then CaptureRotateSize() end
+    if not rotateLong or not (C_VideoOptions and C_VideoOptions.SetGameWindowSize) or not UpdateWindow then return end
+    local pw, ph = GetPhysicalScreenSize()
+    if (pw or 0) >= (ph or 0) then
+        ApplyWindowSize(rotateShort, rotateLong)
+    else
+        ApplyWindowSize(rotateLong, rotateShort)
+    end
+end
 local configFrame
 local pickerFrame
 local pendingLayout = false
@@ -1480,6 +1519,9 @@ local function ApplyLayoutAndBindings()
     if chatOpenTriggerBtn then
         SetOverrideBindingClick(bindingOwner, true, "NUMPADDIVIDE", chatOpenTriggerBtn:GetName(), "LeftButton")
     end
+    if rotateTriggerBtn then
+        SetOverrideBindingClick(bindingOwner, true, "CTRL-NUMPADDIVIDE", rotateTriggerBtn:GetName(), "LeftButton")
+    end
 
     ApplyDefaultBarVisibility()
     ApplyQuestAndPolestarLayout()
@@ -2461,6 +2503,11 @@ local function CreateRadialButtons()
     pcOffTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
     pcOffTriggerBtn:SetScript("OnClick", function() SetPcMode(false) end)
 
+    rotateTriggerBtn = CreateFrame("Button", "GenshinTouchBarRotateBtn", UIParent)
+    rotateTriggerBtn:SetSize(1, 1)
+    rotateTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    rotateTriggerBtn:SetScript("OnClick", ToggleWindowOrientation)
+
     chatOpenTriggerBtn = CreateFrame("Button", "GenshinTouchBarChatOpenBtn", UIParent)
     chatOpenTriggerBtn:SetSize(1, 1)
     chatOpenTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
@@ -2490,6 +2537,7 @@ events:RegisterEvent("UNIT_POWER_UPDATE")
 events:RegisterEvent("UNIT_MAXPOWER")
 events:RegisterEvent("QUEST_LOG_UPDATE")
 events:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 
 local function EnsureGamepadEnabled()
     if C_CVar and C_CVar.SetCVar then
@@ -2661,6 +2709,7 @@ end
 
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
+        CaptureRotateSize()
         ApplyDefaults()
         EnsureGamepadEnabled()
         CreateRadialButtons()
@@ -2675,6 +2724,13 @@ events:SetScript("OnEvent", function(_, event, arg1)
         StartQuestieSuppressionWatcher()
         SetupWorldMapNavButtons()
         SetupTooltipAnchor()
+    elseif event == "DISPLAY_SIZE_CHANGED" then
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0.2, function()
+                ApplyModeUiScale()
+                ApplyLayoutAndBindings()
+            end)
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingLayout then
             ApplyLayoutAndBindings()

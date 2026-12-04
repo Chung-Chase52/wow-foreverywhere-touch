@@ -58,6 +58,7 @@
             android:screenOrientation="${screenOrientation}"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Pluvia">
         </activity>
 

@@ -255,6 +255,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         this.touchscreenMouseDisabled = false;
         this.isTouchscreenMode = false;
         this.xServer = xServer;
+        // Follow the shown part of the screen.
+        xServer.viewCropListeners.add(() -> updateXform(getWidth(), getHeight(), xServer.screenInfo.width, xServer.screenInfo.height));
         setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setBackground(createTransparentBackground());
         setClickable(true);
@@ -295,11 +297,12 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
         ViewTransformation viewTransformation = new ViewTransformation();
-        viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);
+        viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight, this.xServer.viewCrop);
         float invAspect = 1.0f / viewTransformation.aspect;
         if (!this.xServer.getRenderer().isFullscreen()) {
             XForm.makeTranslation(this.xform, -viewTransformation.viewOffsetX, -viewTransformation.viewOffsetY);
             XForm.scale(this.xform, invAspect, invAspect);
+            XForm.translate(this.xform, viewTransformation.cropX, viewTransformation.cropY);
         } else {
             XForm.makeScale(this.xform, invAspect, invAspect);
         }

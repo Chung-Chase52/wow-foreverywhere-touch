@@ -1706,7 +1706,9 @@ fun XServerScreen(
                     lifecycleState == Lifecycle.State.DESTROYED -> {
                         currentXServerView.onPause()
                     }
-                    lifecycleState.isAtLeast(Lifecycle.State.RESUMED) -> {
+                    lifecycleState.isAtLeast(Lifecycle.State.RESUMED) ||
+                        // Keep drawing while the game shows in picture-in-picture.
+                        (lifecycleState.isAtLeast(Lifecycle.State.STARTED) && (context as? Activity)?.isInPictureInPictureMode == true) -> {
                         Timber.d("Synchronizing XServerView renderer to current resumed lifecycle state")
                         PluviaApp.inputControlsView?.setGyroForeground(true)
                         currentXServerView.onResume()

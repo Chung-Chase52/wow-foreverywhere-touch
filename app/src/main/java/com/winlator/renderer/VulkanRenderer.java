@@ -261,7 +261,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     public void onSurfaceChanged(int width, int height) {
         surfaceWidth = width; surfaceHeight = height;
-        viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
+        viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height, xServer.viewCrop);
         synchronized (lock) {
             if (nativeHandle != 0) {
                 nativeResize(nativeHandle, width, height);
@@ -370,15 +370,56 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     public void updateScene() {
         if (!flatPresentationEnabled) return;
         ArrayList<RenderableWindow> newList = new ArrayList<>();
+        int[] crop;
         try (XLock xl = xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.DRAWABLE_MANAGER)) {
             collectWindows(newList, xServer.windowManager.rootWindow,
                 xServer.windowManager.rootWindow.getX(),
                 xServer.windowManager.rootWindow.getY());
+            crop = findGameClientRect();
         }
         synchronized (lock) {
             renderableWindows = newList;
             pushRenderList(newList);
         }
+        if (!java.util.Arrays.equals(crop, xServer.viewCrop)) {
+            xServer.viewCrop = crop;
+            synchronized (lock) {
+                viewTransformation.update(surfaceWidth, surfaceHeight, xServer.screenInfo.width, xServer.screenInfo.height, crop);
+                updateTransform();
+            }
+            for (Runnable r : xServer.viewCropListeners) xServerView.post(r);
+        }
+    }
+
+    // The game's client area {x, y, w, h} in screen coordinates, or null when there is none. Only on a square screen,
+    // which WoW gets so its window can turn between landscape and portrait while it runs.
+    private int[] findGameClientRect() {
+        if (xServer.screenInfo.width != xServer.screenInfo.height) return null;
+        Window best = null; int bestX = 0, bestY = 0;
+        ArrayList<Object[]> stack = new ArrayList<>();
+        Window root = xServer.windowManager.rootWindow;
+        for (Window c : root.getChildren()) stack.add(new Object[]{c, 0, (int) c.getX(), (int) c.getY()});
+        while (!stack.isEmpty()) {
+            Object[] e = stack.remove(stack.size() - 1);
+            Window w = (Window) e[0]; int depth = (int) e[1], ax = (int) e[2], ay = (int) e[3];
+            if (!w.attributes.isMapped()) continue;
+            String id = (w.getClassName() + " " + w.getName()).toLowerCase(java.util.Locale.ROOT);
+            if (id.contains("wow")
+                && (best == null || w.getWidth() * w.getHeight() > best.getWidth() * best.getHeight())) {
+                best = w; bestX = ax; bestY = ay;
+            }
+            if (depth < 3) for (Window c : w.getChildren()) stack.add(new Object[]{c, depth + 1, ax + c.getX(), ay + c.getY()});
+        }
+        if (best == null || best.getWidth() < 64 || best.getHeight() < 64) return null;
+        Window client = null;
+        for (Window c : best.getChildren()) {
+            if (!c.attributes.isMapped()) continue;
+            if (client == null || c.getWidth() * c.getHeight() > client.getWidth() * client.getHeight()) client = c;
+        }
+        if (client != null && client.getWidth() * client.getHeight() * 2 >= best.getWidth() * best.getHeight()) {
+            return new int[]{bestX + client.getX(), bestY + client.getY(), client.getWidth(), client.getHeight()};
+        }
+        return new int[]{bestX, bestY, best.getWidth(), best.getHeight()};
     }
 
     private void collectWindows(ArrayList<RenderableWindow> list, Window window, int x, int y) {

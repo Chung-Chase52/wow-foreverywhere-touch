@@ -121,6 +121,33 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    // Home while the game runs shows it in picture-in-picture.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (PluviaApp.xEnvironment == null || isInPictureInPictureMode) return
+        val crop = PluviaApp.xServerView?.getxServer()?.viewCrop
+        val ratio = if (crop != null && crop[2] > 0 && crop[3] > 0) crop[2].toFloat() / crop[3] else 16f / 9f
+        val aspect = when {
+            ratio > 2.39f -> android.util.Rational(239, 100)
+            ratio < 1f / 2.39f -> android.util.Rational(100, 239)
+            else -> android.util.Rational((ratio * 1000).toInt(), 1000)
+        }
+        runCatching {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(aspect).build())
+        }.onFailure { Timber.w(it, "Couldn't enter picture-in-picture") }
+    }
+
+    // Closing the picture-in-picture window ends the game.
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        app.gamenative.wow.PipState.active = isInPictureInPictureMode
+        if (!isInPictureInPictureMode && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.CREATED) {
+            Timber.i("Picture-in-picture closed: ending the game")
+            finishAndRemoveTask()
+        }
+    }
+
     override fun onDestroy() {
         // emit before super so Compose DisposableEffects (which unregister
         // listeners during super.onDestroy's lifecycle transition) still fire

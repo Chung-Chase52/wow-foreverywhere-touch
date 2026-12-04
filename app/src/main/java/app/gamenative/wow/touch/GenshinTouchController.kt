@@ -58,6 +58,19 @@ class GenshinTouchController(
         resetAnalogStick()
     }
 
+    // CTRL + key, for the addon's rotate binding (CTRL-NUMPADDIVIDE).
+    fun tapCtrlKey(keycode: XKeycode) {
+        val xServer = xServerProvider() ?: return
+        xServer.injectKeyPress(XKeycode.KEY_CTRL_L)
+        xServer.injectKeyPress(keycode)
+        mainHandler.postDelayed({
+            xServerProvider()?.let {
+                it.injectKeyRelease(keycode)
+                it.injectKeyRelease(XKeycode.KEY_CTRL_L)
+            }
+        }, 60L)
+    }
+
     fun tapKey(keycode: XKeycode) {
         val xServer = xServerProvider() ?: return
         xServer.injectKeyPress(keycode)
@@ -242,13 +255,14 @@ class GenshinTouchController(
         val screenInfo = xServer.screenInfo ?: return null
         if (viewW <= 0f || viewH <= 0f) return null
         val vt = ViewTransformation()
-        vt.update(viewW.toInt(), viewH.toInt(), screenInfo.width.toInt(), screenInfo.height.toInt())
+        vt.update(viewW.toInt(), viewH.toInt(), screenInfo.width.toInt(), screenInfo.height.toInt(), xServer.viewCrop)
         val invAspect = 1.0f / vt.aspect
         val xform = XForm.getInstance()
         val isFullscreen = xServer.renderer?.isFullscreen == true
         if (!isFullscreen) {
             XForm.makeTranslation(xform, -vt.viewOffsetX.toFloat(), -vt.viewOffsetY.toFloat())
             XForm.scale(xform, invAspect, invAspect)
+            XForm.translate(xform, vt.cropX.toFloat(), vt.cropY.toFloat())
         } else {
             XForm.makeScale(xform, invAspect, invAspect)
         }

@@ -28,6 +28,9 @@ public class XServer {
     public static final Charset LATIN1_CHARSET = Charset.forName("latin1");
     public final SparseArray<Extension> extensions = new SparseArray<>();
     public final ScreenInfo screenInfo;
+    // Runtime rotation: the part of the screen the view shows: {x, y, w, h}, or null for all of it.
+    public volatile int[] viewCrop = null;
+    public final java.util.concurrent.CopyOnWriteArrayList<Runnable> viewCropListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     public final PixmapManager pixmapManager;
     public final ResourceIDs resourceIDs = new ResourceIDs(128);
     public final GraphicsContextManager graphicsContextManager = new GraphicsContextManager();
@@ -182,6 +185,13 @@ public class XServer {
     }
 
     public void injectPointerMove(int x, int y) {
+        // A touch outside the shown game would click the Wine desktop and take the
+        // game's keyboard focus, so it stays inside the game.
+        int[] crop = viewCrop;
+        if (crop != null) {
+            x = Math.max(crop[0], Math.min(x, crop[0] + crop[2] - 1));
+            y = Math.max(crop[1], Math.min(y, crop[1] + crop[3] - 1));
+        }
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setPosition(x, y);
         }
