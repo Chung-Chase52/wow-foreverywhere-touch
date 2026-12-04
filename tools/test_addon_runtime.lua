@@ -61,6 +61,9 @@ _G.C_UI = {
     end,
 }
 _G.InCombatLockdown = function() return combatLockdown end
+local mouselooking, mouselookStops = false, 0
+_G.IsMouselooking = function() return mouselooking end
+_G.MouselookStop = function() mouselooking = false; mouselookStops = mouselookStops + 1 end
 _G.GetShapeshiftForm = function() return currentForm end
 _G.GetActionBarPage = function() return 1 end
 _G.GetBonusBarOffset = function() return 0 end
@@ -343,7 +346,8 @@ assert_eq(cvarStore["GamePadCursorCentering"], "0", "GamePadCursorCentering must
 assert_eq(#protectedViolations, 0, "MainMenuBar must NOT be tainted")
 assert_true(questieHideCalls >= 1, "QuestieTracker:Hide() should have been called")
 assert_eq(_G.Questie.db.profile.trackerEnabled, false, "Questie trackerEnabled should be false")
-assert_eq(#GenshinTouchBarDB.sync, 6, "Default sync should have 6 slots")
+assert_eq(#GenshinTouchBarDB.landscapeSync, 6, "Default landscape sync should have 6 slots")
+assert_eq(GenshinTouchBarDB.sync, nil, "The old single sync list must be dropped")
 
 -- 2) Open config window and click '+' on mainSize and extraSlots (must NOT reload or call SetCVar!)
 cvarCalls = {}
@@ -367,7 +371,7 @@ assert_eq(#cvarCalls, 0, "Clicking mainSize '+' must NOT call SetCVar (no graphi
 plusButtons[5]:Click() -- extraSlots +1 -> 7 slots
 plusButtons[5]:Click() -- extraSlots +2 -> 8 slots
 assert_eq(GenshinTouchBarDB.extraSlots, 2, "extraSlots should be 2")
-assert_eq(#GenshinTouchBarDB.sync, 8, "db.sync should now have 8 slots")
+assert_eq(#GenshinTouchBarDB.landscapeSync, 8, "landscapeSync should now have 8 slots")
 assert_true(_G.GenshinTouchBarBtn7:IsShown(), "Btn7 should be shown")
 assert_true(_G.GenshinTouchBarBtn8:IsShown(), "Btn8 should be shown")
 assert_true(not _G.GenshinTouchBarBtn9:IsShown(), "Btn9 should remain hidden")
@@ -434,6 +438,14 @@ assert_true(StandAndHitDB.preparedRules and #StandAndHitDB.preparedRules == 4, "
 assert_eq(StandAndHitDB.autoPrepare, true, "StandAndHitDB.autoPrepare must be true")
 assert_eq(StandAndHitDB.rules[1].skipIfImmune, true, "Rule 1 Rake must have skipIfImmune=true")
 assert_true(StandAndHitDB.rules[2].healthConditions ~= nil, "Rule 2 should be execute health threshold priority")
+assert_eq(StandAndHitDB.preparationState, nil, "Apply must drop the old talent record so Stand and Hit prepares by itself")
+
+-- A talent change request from Stand and Hit is cleared when it loads, so the one-button prepares again
+StandAndHitDB.preparationRequest = { id = "1:3", cause = "talents:abc", reason = "talent changes", dismissed = "1:3" }
+StandAndHitDB.preparationState = { talents = "old" }
+eventFrame._scripts.OnEvent(eventFrame, "ADDON_LOADED", "StandAndHit")
+assert_eq(StandAndHitDB.preparationRequest, nil, "Talent change request must be cleared for the one-button")
+assert_eq(StandAndHitDB.preparationState, nil, "Old talent record must be cleared for the one-button")
 
 -- Verify Btn1 macro uses AnyUp LeftButton 0 click + /cancelqueuedspell + /startattack
 local macroText = _G.GenshinTouchBarBtn1:GetAttribute("macrotext") or ""
@@ -517,6 +529,8 @@ assert_true(_G.GenshinPortraitDock and _G.GenshinPortraitDock:IsShown(), "Portra
 assert_eq(_G.MainMenuBar._alpha, 0, "Portrait mode should fade MainMenuBar via SetAlpha(0) only")
 assert_eq(#protectedViolations, 0, "Portrait mode must NOT call Show/Hide/SetScale on MainMenuBar")
 assert_eq(GenshinTouchBarDB.mainSize, savedLandscapeMain, "Landscape mainSize must remain untouched in portrait mode")
+assert_eq(#GenshinTouchBarDB.portraitSync, 8, "Portrait mode must record its own touch sync")
+assert_eq(#GenshinTouchBarDB.landscapeSync, 8, "Portrait mode must keep the landscape touch sync")
 
 -- 10-a) Hidden Blizzard quest tracker blocks must not catch taps (they open WorldMap via QuestLogOwnerMixin)
 _G.ObjectiveTrackerFrame = MakeFrame("Frame", "ObjectiveTrackerFrame", _G.UIParent)
@@ -612,4 +626,13 @@ assert_true(#sizeCalls <= 7, "Size retries must stop")
 _G.C_Timer = realTimer
 assert_eq(reloadCount, 0, "Rotating must not reload the UI")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (24/24).")
+-- 12) The app ends a mouselook whose right-button release was lost with CTRL-NUMPADMULTIPLY
+assert_eq(overrideClicks["CTRL-NUMPADMULTIPLY"], "GenshinTouchBarMouselookStopBtn", "CTRL-NUMPADMULTIPLY must click the mouselook stop button")
+assert_true(overrideClicks["NUMPADMULTIPLY"] ~= "GenshinTouchBarMouselookStopBtn", "Plain NUMPADMULTIPLY must stay with skill 12")
+mouselooking, mouselookStops = true, 0
+_G.GenshinTouchBarMouselookStopBtn:Click()
+assert_eq(mouselookStops, 1, "The stop button must end mouselook")
+_G.GenshinTouchBarMouselookStopBtn:Click()
+assert_eq(mouselookStops, 1, "The stop button must do nothing when not in mouselook")
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (25/25).")

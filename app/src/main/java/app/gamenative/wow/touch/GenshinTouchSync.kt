@@ -54,7 +54,11 @@ object GenshinTouchSync {
         density: Float,
     ): GenshinTouchConfig? {
         if (viewW <= 0f || viewH <= 0f || density <= 0f) return null
-        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        val fileText = runCatching { file.readText() }.getOrNull() ?: return null
+        // The addon keeps one list per orientation; a file from before that has a single "sync" list.
+        val wanted = Regex("""\["${if (viewH > viewW) "portraitSync" else "landscapeSync"}"\]\s*=\s*\{([^}]*)\}""")
+        val text = wanted.find(fileText)?.groupValues?.get(1)
+            ?: if (fileText.contains("portraitSync") || fileText.contains("landscapeSync")) return null else fileText
 
         val parsed = mutableMapOf<Int, Triple<Float, Float, Float>>()
         for (m in SYNC_ENTRY_REGEX.findAll(text)) {

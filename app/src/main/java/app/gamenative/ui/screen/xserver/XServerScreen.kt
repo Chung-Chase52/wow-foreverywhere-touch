@@ -467,12 +467,15 @@ fun XServerScreen(
         PluviaApp.setActiveSuspendPolicy(suspendPolicy)
     }
 
-    PluviaApp.events.emit(
-        AndroidEvent.SetAllowedOrientation(
-            if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
-            else PrefManager.allowedOrientation,
-        ),
-    )
+    // Once per game: the touch overlay turns the screen after this, and a recomposition must not undo that.
+    LaunchedEffect(container.id) {
+        PluviaApp.events.emit(
+            AndroidEvent.SetAllowedOrientation(
+                if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
+                else PrefManager.allowedOrientation,
+            ),
+        )
+    }
 
     val xServerState = rememberSaveable(stateSaver = XServerState.Saver) {
         mutableStateOf(

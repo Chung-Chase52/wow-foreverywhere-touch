@@ -134,6 +134,9 @@ local chatOpenTriggerBtn
 -- Runtime rotation: the app sends CTRL-NUMPADDIVIDE when the phone and the game window face different ways.
 local rotateTriggerBtn
 local rotateLong, rotateShort
+-- A camera drag over a window turn can lose the right button's release, leaving the game in mouselook: the
+-- cursor stays hidden and taps do nothing. The app sees no button held and sends CTRL-NUMPADMULTIPLY to end it.
+local mouselookStopBtn
 
 local function CaptureRotateSize()
     local res = GetCVar and GetCVar("gxWindowedResolution")
@@ -1380,6 +1383,8 @@ end
 
 -- Android 오버레이가 1:1 자동 맞춤할 수 있도록 각 버튼의 정규화 화면 비율 좌표(0.0~1.0)를 기록한다.
 -- 형식: "<index>:<centerX_from_left_ratio>,<centerY_from_bottom_ratio>,<diameter_over_screenH>"
+-- The game turns between portrait and landscape while running, so each keeps its own copy
+-- (landscapeSync / portraitSync) and the overlay reads the one for the way the phone faces.
 local function UpdateNormalizedSync()
     if not db then return end
     local uiW = UIParent:GetWidth() or 0
@@ -1405,7 +1410,12 @@ local function UpdateNormalizedSync()
             end
         end
     end
-    db.sync = sync
+    if IsPortraitMode() then
+        db.portraitSync = sync
+    else
+        db.landscapeSync = sync
+    end
+    db.sync = nil
 end
 
 local function SetCVarIfChanged(name, value)
@@ -1521,6 +1531,9 @@ local function ApplyLayoutAndBindings()
     end
     if rotateTriggerBtn then
         SetOverrideBindingClick(bindingOwner, true, "CTRL-NUMPADDIVIDE", rotateTriggerBtn:GetName(), "LeftButton")
+    end
+    if mouselookStopBtn then
+        SetOverrideBindingClick(bindingOwner, true, "CTRL-NUMPADMULTIPLY", mouselookStopBtn:GetName(), "LeftButton")
     end
 
     ApplyDefaultBarVisibility()
@@ -1896,6 +1909,9 @@ local function ApplyFeralRulesToStandAndHit(execPct, maxCombo, skipImmune)
     StandAndHitDB.hideUIErrors = true
     StandAndHitDB.manualPrepareFailed = nil
     StandAndHitDB.preparationRequest = nil
+    -- Stand and Hit compares this record with the current talents at login and asks for Prepare again when they
+    -- differ, which keeps the button not ready. Without it, it records the current ones and prepares itself.
+    StandAndHitDB.preparationState = nil
     StandAndHitDB.rules = rules
     StandAndHitDB.preparedRules = prepared
 end
@@ -2508,6 +2524,13 @@ local function CreateRadialButtons()
     rotateTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
     rotateTriggerBtn:SetScript("OnClick", ToggleWindowOrientation)
 
+    mouselookStopBtn = CreateFrame("Button", "GenshinTouchBarMouselookStopBtn", UIParent)
+    mouselookStopBtn:SetSize(1, 1)
+    mouselookStopBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    mouselookStopBtn:SetScript("OnClick", function()
+        if MouselookStop and IsMouselooking and IsMouselooking() then MouselookStop() end
+    end)
+
     chatOpenTriggerBtn = CreateFrame("Button", "GenshinTouchBarChatOpenBtn", UIParent)
     chatOpenTriggerBtn:SetSize(1, 1)
     chatOpenTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
@@ -2716,6 +2739,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ApplyLayoutAndBindings()
         SetupWorldMapNavButtons()
         SetupTooltipAnchor()
+    elseif event == "ADDON_LOADED" and arg1 == "StandAndHit" then
+        -- A talent or spell change makes Stand and Hit wait for a manual Prepare, and closing its notice dismisses
+        -- that, so the one-button stays "준비필요". Our rules use the highest learned rank, so it can prepare again.
+        local entry = GetCustomEntry(3, 1)
+        local request = type(StandAndHitDB) == "table" and StandAndHitDB.preparationRequest
+        if entry and entry.kind == "click" and entry.value == "HitButton" and type(request) == "table"
+            and type(request.cause) == "string" and (request.cause:find("^talents:") or request.cause:find("^spells:")) then
+            StandAndHitDB.preparationRequest = nil
+            StandAndHitDB.preparationState = nil
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
         EnsureGamepadEnabled()
         ApplyGameplayAndGraphicsCVars()

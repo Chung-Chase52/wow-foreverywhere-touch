@@ -40,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -232,6 +231,16 @@ fun GenshinTouchOverlay(
         return false
     }
 
+    // Turning the screen makes the controller list refresh, which drops the virtual gamepad, so a turn
+    // runs the same recovery as coming back from the background.
+    var recoveredPortrait by remember { mutableStateOf(isPortrait) }
+    LaunchedEffect(isPortrait) {
+        if (isPortrait == recoveredPortrait) return@LaunchedEffect
+        recoveredPortrait = isPortrait
+        controller.releaseAll()
+        resumeToken++
+    }
+
     // 백그라운드 복귀 직후 Wine/XEnvironment가 완전히 재개된 시점(0ms, 500ms, 1500ms)에도
     // 가상 게임패드 연결 상태와 InputControlsView 숨김을 재동기화한다.
     LaunchedEffect(resumeToken, config.enabled) {
@@ -250,26 +259,43 @@ fun GenshinTouchOverlay(
         }
     }
 
+    // Turning the phone turns the game only while the phone's auto-rotate is on; otherwise the screen
+    // stays put and the rotate button turns it.
+    fun autoRotateOn(): Boolean =
+        android.provider.Settings.System.getInt(
+            context.contentResolver,
+            android.provider.Settings.System.ACCELEROMETER_ROTATION,
+            0,
+        ) == 1
+
+    fun holdScreen(portrait: Boolean) {
+        (context as? Activity)?.requestedOrientation = if (portrait) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        }
+    }
+
+    fun viewIsPortrait(): Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
     // 런처에서 '세로 풀스크린으로 시작'을 켜고 들어왔으면 진입 시 자동으로 세로 방향 적용
     LaunchedEffect(Unit) {
-        if (app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait) {
-            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val portrait = app.gamenative.ui.screen.wow.WoWLauncherState.launchPortrait
+        if (autoRotateOn() && !portrait) {
+            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        } else {
+            holdScreen(portrait)
         }
-        // Runtime rotation follows the phone's sensor.
-        (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
     }
 
     // The rotate button turns the screen to the other orientation and holds it there.
     fun turnScreen() {
-        (context as? Activity)?.requestedOrientation = if (isPortrait) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        holdScreen(!isPortrait)
     }
 
-    // A turn held by the rotate button goes back to following the sensor once the phone
-    // itself is held that way, so turning the phone works again.
+    // With auto-rotate on, a turn held by the rotate button goes back to following the phone once the
+    // phone itself is held that way. Switching auto-rotate on or off in the middle of a game follows too.
     DisposableEffect(Unit) {
         val listener = object : android.view.OrientationEventListener(context) {
             override fun onOrientationChanged(degrees: Int) {
@@ -279,29 +305,68 @@ fun GenshinTouchOverlay(
                 val heldLandscape = degrees in 60..120 || degrees in 240..300
                 val matches = when (activity.requestedOrientation) {
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> heldPortrait
+                    ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE,
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> heldLandscape
                     else -> false
                 }
-                if (matches) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                if (matches && autoRotateOn()) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
             }
         }
         if (listener.canDetectOrientation()) listener.enable()
-        onDispose { listener.disable() }
+        val autoRotateObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (autoRotateOn()) {
+                    (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                } else {
+                    holdScreen(viewIsPortrait())
+                }
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            android.provider.Settings.System.getUriFor(android.provider.Settings.System.ACCELEROMETER_ROTATION),
+            false,
+            autoRotateObserver,
+        )
+        onDispose {
+            listener.disable()
+            context.contentResolver.unregisterContentObserver(autoRotateObserver)
+        }
     }
 
     // When the view and the game window face different ways, ask the addon to turn the window.
-    val currentIsPortrait by rememberUpdatedState(isPortrait)
+    // Once they agree, the touch circles follow the skill buttons of that orientation.
     LaunchedEffect(Unit) {
         var lastSent = 0L
+        var syncedCrop: List<Int>? = null
+        var lockedTicks = 0
+        var lastUnlock = 0L
         while (true) {
             delay(1000L)
             if (app.gamenative.wow.PipState.active) continue
-            val crop = xServerProvider()?.viewCrop ?: continue
+            val xServer = xServerProvider() ?: continue
+            // The game locks the cursor only while the camera is held. Locked with no button down means it lost
+            // the right button's release (a drag over a window turn) and taps no longer click: ask it to let go.
+            val cursorLocked = xServer.grabManager.confinementBounds != null &&
+                !xServer.pointer.isButtonPressed(com.winlator.xserver.Pointer.Button.BUTTON_RIGHT) &&
+                !xServer.pointer.isButtonPressed(com.winlator.xserver.Pointer.Button.BUTTON_LEFT) &&
+                !controller.isCameraDragging
+            lockedTicks = if (cursorLocked) lockedTicks + 1 else 0
+            if (lockedTicks >= 2 && android.os.SystemClock.elapsedRealtime() - lastUnlock > 3000L) {
+                lastUnlock = android.os.SystemClock.elapsedRealtime()
+                controller.tapCtrlKey(com.winlator.xserver.XKeycode.KEY_KP_MULTIPLY)
+            }
+            val crop = xServer.viewCrop ?: continue
             val gamePortrait = crop[3] > crop[2]
             val now = android.os.SystemClock.elapsedRealtime()
-            if (gamePortrait != currentIsPortrait && now - lastSent > 4000L) {
-                lastSent = now
-                controller.tapCtrlKey(com.winlator.xserver.XKeycode.KEY_KP_DIVIDE)
+            if (gamePortrait != viewIsPortrait()) {
+                // Turning the window while the camera is held leaves the game stuck in mouselook.
+                if (now - lastSent > 4000L && !controller.isCameraDragging) {
+                    lastSent = now
+                    controller.tapCtrlKey(com.winlator.xserver.XKeycode.KEY_KP_DIVIDE)
+                }
+            } else if (crop.toList() != syncedCrop && config.enabled) {
+                syncedCrop = crop.toList()
+                syncNow(force = true)
             }
         }
     }
@@ -811,12 +876,7 @@ fun GenshinTouchOverlay(
                             },
                             active = isPortrait,
                             onClick = {
-                                val activity = context as? Activity
-                                activity?.requestedOrientation = if (isPortrait) {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                } else {
-                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                }
+                                turnScreen()
                                 menuExpanded = false
                             },
                         )
@@ -873,7 +933,7 @@ fun GenshinTouchOverlay(
                             text = stringResource(R.string.genshin_touch_orientation_landscape),
                             active = true,
                             onClick = {
-                                (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                holdScreen(false)
                                 menuExpanded = false
                                 portraitControlsExpanded = false
                             },

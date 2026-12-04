@@ -29,6 +29,7 @@ class GenshinTouchController(
     private var analogActive = false
 
     private var cameraDragging = false
+    val isCameraDragging: Boolean get() = cameraDragging
     private var cameraRightButtonDown = false
     private var cameraPressRunnable: Runnable? = null
     private var leftDragging = false
@@ -116,9 +117,9 @@ class GenshinTouchController(
         if (cameraDragging) return
         // 캐릭터 머리 위 3D 빈 공간(50%, 42%)으로 먼저 커서를 옮긴 뒤 1프레임(20ms) 후 우클릭을 눌러
         // Wine/WoW가 직전 UI 호버 잔상 없이 100% 3D 카메라 회전 모드에 진입하도록 보장한다.
-        val screenInfo = xServer.screenInfo
-        if (screenInfo != null && screenInfo.width > 0 && screenInfo.height > 0) {
-            xServer.injectPointerMove(screenInfo.width / 2, (screenInfo.height * 0.42f).toInt())
+        val anchor = worldAnchor(xServer)
+        if (anchor != null) {
+            xServer.injectPointerMove(anchor.first, anchor.second)
         } else {
             val pt = toXServerPoint(xServer, px, py, viewW, viewH)
             if (pt != null) {
@@ -222,6 +223,8 @@ class GenshinTouchController(
 
     fun injectZoomScroll(zoomIn: Boolean) {
         val xServer = xServerProvider() ?: return
+        // The wheel zooms the camera only over the world, not over a frame such as the minimap.
+        worldAnchor(xServer)?.let { xServer.injectPointerMove(it.first, it.second) }
         val btn = if (zoomIn) Pointer.Button.BUTTON_SCROLL_UP else Pointer.Button.BUTTON_SCROLL_DOWN
         xServer.injectPointerButtonPress(btn)
         xServer.injectPointerButtonRelease(btn)
@@ -243,6 +246,15 @@ class GenshinTouchController(
             }
         }
         pressedSkills.clear()
+    }
+
+    /** Above the character's head (50%, 42%) in the game window, or in the whole screen when it isn't known. */
+    private fun worldAnchor(xServer: XServer): Pair<Int, Int>? {
+        val crop = xServer.viewCrop
+        if (crop != null) return (crop[0] + crop[2] / 2) to (crop[1] + (crop[3] * 0.42f).toInt())
+        val screenInfo = xServer.screenInfo ?: return null
+        if (screenInfo.width <= 0 || screenInfo.height <= 0) return null
+        return (screenInfo.width / 2) to (screenInfo.height * 0.42f).toInt()
     }
 
     private fun toXServerPoint(
