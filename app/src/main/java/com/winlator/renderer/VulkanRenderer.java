@@ -65,6 +65,11 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private String nativeLibDir = null;
     private Drawable rootCursorDrawable;
     private Cursor lastCursor = null;
+    // Cursors go to the native renderer at one fixed size: it replaces its cursor image on every size change,
+    // and doing so while its render thread copies into the old image crashes the GPU driver.
+    private static final int PADDED_CURSOR_SIZE = 64;
+    private java.nio.ByteBuffer paddedCursor;
+    private int paddedCursorSize;
     private boolean xRenderingPausedForScanout = false;
     private volatile boolean flatPresentationEnabled = true;
     private final java.util.concurrent.atomic.AtomicLong sourceFrames = new java.util.concurrent.atomic.AtomicLong();
@@ -499,7 +504,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         nativeSetCursorVisible(nativeHandle, effVis);
         if (effVis && cd != null && cd.getBuffer() != null) {
             synchronized (cd.renderLock) {
-                nativeUpdateCursorImage(nativeHandle, cd.getBuffer(), cd.width, cd.height, hotX, hotY);
+                sendPaddedCursorImage(cd, hotX, hotY);
                 if (nativeMode) {
                     java.nio.ByteBuffer buf = cd.getBuffer();
                     short stride = (short)(buf.capacity() / (cd.height * 4));
@@ -507,6 +512,31 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 }
             }
         }
+    }
+
+    private synchronized void sendPaddedCursorImage(Drawable cd, short hotX, short hotY) {
+        java.nio.ByteBuffer src = cd.getBuffer();
+        int size = Math.max(PADDED_CURSOR_SIZE, Math.max(cd.width, cd.height));
+        if (paddedCursor == null || paddedCursorSize < size) {
+            paddedCursor = java.nio.ByteBuffer.allocateDirect(size * size * 4).order(java.nio.ByteOrder.nativeOrder());
+            paddedCursorSize = size;
+        }
+        size = paddedCursorSize;
+        int rowBytes = cd.width * 4;
+        int srcStride = Math.max(rowBytes, src.capacity() / Math.max(1, cd.height));
+        java.nio.ByteBuffer dst = paddedCursor.duplicate();
+        dst.clear();
+        while (dst.hasRemaining()) dst.put((byte) 0);
+        java.nio.ByteBuffer row = src.duplicate();
+        for (int y = 0; y < cd.height; y++) {
+            int start = y * srcStride;
+            if (start + rowBytes > row.capacity()) break;
+            row.limit(start + rowBytes).position(start);
+            dst.position(y * size * 4);
+            dst.put(row);
+            row.limit(row.capacity());
+        }
+        nativeUpdateCursorImage(nativeHandle, paddedCursor, (short) size, (short) size, hotX, hotY);
     }
 
     public void onUpdateWindowContentDirect(Window window, Drawable pixmap, short xOff, short yOff) {

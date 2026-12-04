@@ -90,9 +90,16 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         return pointWindow;
     }
 
+    // The renderer disables the Wine desktop's windows so taps never reach them, but Wine clips the cursor
+    // through a desktop window: a grab a client asked for still gets its events, or a button release is lost
+    // and the game stays turning the camera.
+    private boolean grabReceivesInput(Window grabWindow) {
+        return grabWindow.attributes.isEnabled() || !xServer.grabManager.isReleaseWithButtons();
+    }
+
     private void sendEvent(Window window, int eventId, Event event) {
         Window grabWindow = xServer.grabManager.getWindow();
-        if (grabWindow != null && grabWindow.attributes.isEnabled()) {
+        if (grabWindow != null && grabReceivesInput(grabWindow)) {
             EventListener eventListener = xServer.grabManager.getEventListener();
             if (xServer.grabManager.isOwnerEvents() && window != null) {
                 window.sendEvent(eventId, event, xServer.grabManager.getClient());
@@ -108,7 +115,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
 
     private void sendEvent(Window window, Bitmask eventMask, Event event) {
         Window grabWindow = xServer.grabManager.getWindow();
-        if (grabWindow != null && grabWindow.attributes.isEnabled()) {
+        if (grabWindow != null && grabReceivesInput(grabWindow)) {
             EventListener eventListener = xServer.grabManager.getEventListener();
             if (xServer.grabManager.isOwnerEvents() && window != null) {
                 window.sendEvent(eventMask, event, eventListener.client);
@@ -162,7 +169,21 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
                 if (grabWindow != null) xServer.grabManager.activatePointerGrab(grabWindow);
             }
 
-            if (grabWindow != null && grabWindow.attributes.isEnabled()) {
+            if (grabWindow != null && !xServer.grabManager.isReleaseWithButtons()) {
+                // A press during a grab a client asked for (Wine clipping the cursor) goes to that client
+                Bitmask eventMask = createPointerEventMask();
+                eventMask.unset(button.flag());
+                Window window = xServer.grabManager.isOwnerEvents() ? pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS) : null;
+                Window eventWindow = window != null ? window : grabWindow;
+
+                short x = xServer.pointer.getX();
+                short y = xServer.pointer.getY();
+                short[] localPoint = eventWindow.rootPointToLocal(x, y);
+
+                Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
+                sendEvent(window, Event.BUTTON_PRESS, new ButtonPress(button.code(), xServer.windowManager.rootWindow, eventWindow, child, x, y, localPoint[0], localPoint[1], eventMask));
+            }
+            else if (grabWindow != null && grabWindow.attributes.isEnabled()) {
                 Bitmask eventMask = createPointerEventMask();
                 eventMask.unset(button.flag());
 

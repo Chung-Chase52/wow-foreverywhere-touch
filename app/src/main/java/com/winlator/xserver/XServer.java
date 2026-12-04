@@ -255,6 +255,14 @@ public class XServer {
                 pointer.setY(clampedY);
             }
 
+            // A mouse must not leave the shown game into the hidden part of the screen
+            int[] crop = viewCrop;
+            if (crop != null) {
+                short cropX = (short) Mathf.clamp(clampedX, crop[0], crop[0] + crop[2] - 1);
+                short cropY = (short) Mathf.clamp(clampedY, crop[1], crop[1] + crop[3] - 1);
+                if (cropX != clampedX || cropY != clampedY) pointer.setPosition(cropX, cropY);
+            }
+
             XInput2Extension xi = getExtension(XInput2Extension.MAJOR_OPCODE);
             if (xi != null)
                 xi.emitRawMotion(2, dx, dy);
