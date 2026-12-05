@@ -635,4 +635,39 @@ assert_eq(mouselookStops, 1, "The stop button must end mouselook")
 _G.GenshinTouchBarMouselookStopBtn:Click()
 assert_eq(mouselookStops, 1, "The stop button must do nothing when not in mouselook")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (25/25).")
+-- 13) The one-button slot turns into the interact key next to something to interact with
+local stateDrivers = {}
+_G.RegisterStateDriver = function(frame, state, values) stateDrivers[frame:GetName() .. ":" .. state] = values end
+overrideClicks["F7"] = nil
+eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+local switch = _G.GenshinTouchBarInteractSwitch
+assert_true(switch ~= nil, "Interact switch must exist")
+local driver = stateDrivers["GenshinTouchBarInteractSwitch:interact"] or ""
+local combatAt = driver:find("[combat] skill", 1, true)
+local harmAt = driver:find("[harm,nodead] skill", 1, true)
+local interactAt = driver:find("[stance:3,@softinteract,exists] interact", 1, true)
+assert_true(combatAt and harmAt and interactAt and combatAt < interactAt and harmAt < interactAt,
+    "Interact must come only out of combat and without a live enemy target, in the one-button form: " .. driver)
+assert_eq(overrideClicks["F7"], nil, "F7 must belong to the interact switch, not the bar")
+local binds = {}
+local handle = {
+    SetBinding = function(_, priority, key, action) binds[key] = action end,
+    SetBindingClick = function(_, priority, key, name, button) binds[key] = "CLICK " .. name .. ":" .. button end,
+}
+local snippet = assert((loadstring or load)("local self, stateid, newstate = ...\n" .. switch:GetAttribute("_onstate-interact")))
+snippet(handle, "interact", "interact")
+assert_eq(binds["F7"], "INTERACTTARGET", "Interact state must bind F7 to the interact key")
+snippet(handle, "interact", "skill")
+assert_eq(binds["F7"], "CLICK GenshinTouchBarBtn1:LeftButton", "Skill state must bind F7 back to the one-button")
+switch:SetAttribute("state-interact", "interact")
+switch._scripts.OnAttributeChanged(switch, "state-interact", "interact")
+assert_eq(_G.GenshinTouchBarBtn1.icon._tex, "Interface\\Cursor\\Interact", "Interact state must show the interact icon")
+switch:SetAttribute("state-interact", "skill")
+switch._scripts.OnAttributeChanged(switch, "state-interact", "skill")
+assert_true(_G.GenshinTouchBarBtn1.icon._tex ~= "Interface\\Cursor\\Interact", "Skill state must show the one-button icon")
+_G.GenshinTouchBarOneBtnToggleBtn:Click()
+assert_eq(stateDrivers["GenshinTouchBarInteractSwitch:interact"], "skill", "Without a one-button slot 1 must never interact")
+_G.GenshinTouchBarOneBtnToggleBtn:Click()
+assert_true(stateDrivers["GenshinTouchBarInteractSwitch:interact"]:find("interact", 1, true) ~= nil, "One-button ON must interact again")
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (26/26).")

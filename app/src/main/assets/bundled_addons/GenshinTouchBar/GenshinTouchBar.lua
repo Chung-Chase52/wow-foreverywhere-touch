@@ -126,6 +126,9 @@ local SLOTS = {
 local db
 local charDb
 local buttons = {}
+-- One-button slot 1: a secure state driver turns its key into the interact key next to something to interact with
+local interactSwitch
+local UpdateInteractSwitch
 local dragOverlays = {}
 local configToggleBtn
 local pcOnTriggerBtn
@@ -320,6 +323,7 @@ local function RebuildButtonSecureAction(btn)
         btn:SetAttribute("clickbutton", nil)
         btn:SetAttribute("macrotext", table.concat(lines, "\n"))
     end
+    if idx == 1 and UpdateInteractSwitch then UpdateInteractSwitch() end
 end
 
 local function CurrentPage()
@@ -385,6 +389,9 @@ local function UpdateButtonVisual(btn)
             count = (GetItemCount and GetItemCount(custom.itemId or custom.value)) or 0
         elseif custom.kind == "click" then
             tex = custom.icon or "Interface\\Icons\\INV_Misc_Gear_01"
+            if btn.baseIndex == 1 and interactSwitch and interactSwitch:GetAttribute("state-interact") == "interact" then
+                tex = "Interface\\Cursor\\Interact"
+            end
             usable = true
             count = 0
         end
@@ -472,6 +479,37 @@ local function UpdateButtonVisual(btn)
     else
         btn.count:SetText("")
     end
+end
+
+-- 원버튼(1번 슬롯) 폼에서 전투 밖이고 살아 있는 적을 잡지 않았을 때 상호작용 대상(NPC·채집물·시체)이 있으면
+-- F7을 상호작용키(INTERACTTARGET)로 바꾸고 아이콘도 상호작용으로 보인다. 키 교체는 보안 상태 드라이버가 해서 전투 중에도 안전하다.
+UpdateInteractSwitch = function()
+    if InCombatLockdown() or not RegisterStateDriver then return end
+    local clauses = {}
+    for form = 0, 6 do
+        local entry = GetCustomEntry(form, 1)
+        if entry and entry.kind == "click" then
+            table.insert(clauses, "[stance:" .. form .. ",@softinteract,exists]")
+        end
+    end
+    if not interactSwitch then
+        interactSwitch = CreateFrame("Frame", "GenshinTouchBarInteractSwitch", UIParent, "SecureHandlerStateTemplate")
+        interactSwitch:SetAttribute("_onstate-interact", string.format([[
+            if newstate == "interact" then
+                self:SetBinding(true, %q, "INTERACTTARGET")
+            else
+                self:SetBindingClick(true, %q, "GenshinTouchBarBtn1", "LeftButton")
+            end
+        ]], SLOTS[1].key, SLOTS[1].key))
+        interactSwitch:HookScript("OnAttributeChanged", function(_, name)
+            if name == "state-interact" and buttons[1] then UpdateButtonVisual(buttons[1]) end
+        end)
+    end
+    local driver = "skill"
+    if #clauses > 0 then
+        driver = "[combat] skill; [harm,nodead] skill; " .. table.concat(clauses) .. " interact; skill"
+    end
+    RegisterStateDriver(interactSwitch, "interact", driver)
 end
 
 local UpdatePortraitBottomDock
@@ -1505,7 +1543,10 @@ local function ApplyLayoutAndBindings()
             btn:Show()
             RebuildButtonSecureAction(btn)
             -- Android 오버레이 전용 키(1~6: F7~F12, 7~12: HOME/END/PAGEUP/PAGEDOWN/DELETE/NUMPADMULTIPLY)
-            SetOverrideBindingClick(bindingOwner, true, spec.key, btn:GetName(), "LeftButton")
+            -- Slot 1's key belongs to the interact switch when there is one
+            if not (i == 1 and interactSwitch) then
+                SetOverrideBindingClick(bindingOwner, true, spec.key, btn:GetName(), "LeftButton")
+            end
             if dragOverlays[i] then
                 if unlocked then dragOverlays[i]:Show() else dragOverlays[i]:Hide() end
             end
