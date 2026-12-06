@@ -648,6 +648,8 @@ local harmAt = driver:find("[harm,nodead] skill", 1, true)
 local interactAt = driver:find("[stance:3,@softinteract,exists] interact", 1, true)
 assert_true(combatAt and harmAt and interactAt and combatAt < interactAt and harmAt < interactAt,
     "Interact must come only out of combat and without a live enemy target, in the one-button form: " .. driver)
+local deadAt = driver:find("[stance:3,@target,dead] interact", 1, true)
+assert_true(deadAt and deadAt < combatAt, "A killed mob left targeted must be looted, even in combat: " .. driver)
 assert_eq(overrideClicks["F7"], nil, "F7 must belong to the interact switch, not the bar")
 local binds = {}
 local handle = {

@@ -65,14 +65,20 @@ public class Keyboard {
 
     public void setKeyPress(byte keycode, int keysym, int shiftedKeysym, boolean autoRepeat) {
         triggerOnKeyPress(keycode, keysym, shiftedKeysym, autoRepeat);
-        pressedKeys.add(keycode);
-        if (isModifier(keycode)) modifiersMask.set(getModifierFlag(keycode));
+        boolean repeat = !pressedKeys.add(keycode);
+        if (isLock(keycode)) {
+            // A lock key toggles its state on press, as on a real X server: Wine fakes a lock key press on the next
+            // key whenever the state it reads off events differs from its own (WoW's NumLock autorun then flips)
+            int flag = getModifierFlag(keycode);
+            if (!repeat) modifiersMask.set(flag, !modifiersMask.isSet(flag));
+        }
+        else if (isModifier(keycode)) modifiersMask.set(getModifierFlag(keycode));
     }
 
     public void setKeyRelease(byte keycode) {
         if (pressedKeys.contains(keycode)) {
             pressedKeys.remove(keycode);
-            if (isModifier(keycode)) modifiersMask.unset(getModifierFlag(keycode));
+            if (isModifier(keycode) && !isLock(keycode)) modifiersMask.unset(getModifierFlag(keycode));
             triggerOnKeyRelease(keycode);
         }
     }
@@ -440,6 +446,10 @@ public class Keyboard {
                         keycode == XKeycode.KEY_CAPS_LOCK.getId() ||
                         keycode == XKeycode.KEY_NUM_LOCK.getId()
                 ;
+    }
+
+    private static boolean isLock(byte keycode) {
+        return keycode == XKeycode.KEY_CAPS_LOCK.getId() || keycode == XKeycode.KEY_NUM_LOCK.getId();
     }
 
     public static int getModifierFlag(byte keycode) {

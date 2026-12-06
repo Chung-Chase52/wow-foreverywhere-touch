@@ -481,15 +481,16 @@ local function UpdateButtonVisual(btn)
     end
 end
 
--- 원버튼(1번 슬롯) 폼에서 전투 밖이고 살아 있는 적을 잡지 않았을 때 상호작용 대상(NPC·채집물·시체)이 있으면
+-- 원버튼(1번 슬롯) 폼에서 죽은 대상을 잡고 있거나, 전투 밖이고 살아 있는 적을 잡지 않았을 때 상호작용 대상(NPC·채집물·시체)이 있으면
 -- F7을 상호작용키(INTERACTTARGET)로 바꾸고 아이콘도 상호작용으로 보인다. 키 교체는 보안 상태 드라이버가 해서 전투 중에도 안전하다.
 UpdateInteractSwitch = function()
     if InCombatLockdown() or not RegisterStateDriver then return end
-    local clauses = {}
+    local clauses, deadTarget = {}, {}
     for form = 0, 6 do
         local entry = GetCustomEntry(form, 1)
         if entry and entry.kind == "click" then
             table.insert(clauses, "[stance:" .. form .. ",@softinteract,exists]")
+            table.insert(deadTarget, "[stance:" .. form .. ",@target,dead]")
         end
     end
     if not interactSwitch then
@@ -507,7 +508,9 @@ UpdateInteractSwitch = function()
     end
     local driver = "skill"
     if #clauses > 0 then
-        driver = "[combat] skill; [harm,nodead] skill; " .. table.concat(clauses) .. " interact; skill"
+        -- A killed mob stays targeted and is not the soft interact unit: the one-button only errors on it, so loot it even in combat
+        driver = table.concat(deadTarget) .. " interact; [combat] skill; [harm,nodead] skill; "
+            .. table.concat(clauses) .. " interact; skill"
     end
     RegisterStateDriver(interactSwitch, "interact", driver)
 end

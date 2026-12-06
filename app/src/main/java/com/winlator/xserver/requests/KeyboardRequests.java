@@ -8,6 +8,7 @@ import com.winlator.xconnector.XOutputStream;
 import com.winlator.xconnector.XStreamLock;
 import com.winlator.xserver.Keyboard;
 import com.winlator.xserver.XClient;
+import com.winlator.xserver.XKeycode;
 import com.winlator.xserver.errors.XRequestError;
 
 import java.io.IOException;
@@ -41,7 +42,11 @@ public abstract class KeyboardRequests {
             outputStream.writeShort(client.getSequenceNumber());
             outputStream.writeInt(2);
             outputStream.writePad(24);
-            outputStream.writePad(8);
+            // One keycode per modifier (Shift, Lock, Control, Mod1..Mod5): only NumLock as Mod2, matching the
+            // keyboard's modifier flag, so Wine reads the NumLock state off events instead of always seeing it off
+            outputStream.writePad(4);
+            outputStream.writeByte(XKeycode.KEY_NUM_LOCK.getId());
+            outputStream.writePad(3);
         }
     }
 }
