@@ -182,7 +182,8 @@ local function MakeFrame(frameType, name, parent, template)
     function f:GetRight() return 1920 end
     function f:GetBottom() return 0 end
     function f:ClearAllPoints() end
-    function f:SetPoint(_, relTo, _, x, y)
+    function f:SetPoint(point, relTo, relPoint, x, y)
+        self._point, self._relPoint = point, relPoint
         self._anchorTo = relTo
         if x then self._x = 1920 + x end
         if y then self._y = y end
@@ -326,6 +327,14 @@ _G.WorldMapFrame.ScrollContainer:SetFrameLevel(12)
 function _G.WorldMapFrame:GetMapID() return 1446 end
 function _G.WorldMapFrame:GetNormalizedCursorPosition() return 0.42, 0.68 end
 
+-- Polestar's settings (Polestar.Get/Set): the guide window's width
+local polestarSettings = { ["ui.width"] = 260 }
+_G.Polestar.Get = function(path) return polestarSettings[path] end
+_G.Polestar.Set = function(path, value) polestarSettings[path] = value end
+
+-- A saved landscape guide size from before (0.8) is raised once so the guide reads on a phone
+GenshinTouchBarDB = { polestarScale = 0.8 }
+
 -- Load addon
 local chunk, loadErr = loadfile("addon/GenshinTouchBar/GenshinTouchBar.lua")
 assert_true(chunk ~= nil, "Lua syntax/load error: " .. tostring(loadErr))
@@ -353,6 +362,10 @@ assert_true(questieHideCalls >= 1, "QuestieTracker:Hide() should have been calle
 assert_eq(_G.Questie.db.profile.trackerEnabled, false, "Questie trackerEnabled should be false")
 assert_eq(#GenshinTouchBarDB.landscapeSync, 6, "Default landscape sync should have 6 slots")
 assert_eq(GenshinTouchBarDB.sync, nil, "The old single sync list must be dropped")
+assert_eq(GenshinTouchBarDB.polestarScale, 1.10, "An old smaller landscape guide size must be raised to 1.10")
+assert_eq(GenshinTouchBarDB.polestarScaleRaised, true, "The guide size is raised only once")
+assert_eq(_G.PolestarGuideFrame._scale, 1.10, "The guide window must be drawn at the raised size")
+assert_eq(polestarSettings["ui.width"], 360, "Landscape must widen Polestar's window so its lines aren't cut short")
 
 -- 2) Open config window and click '+' on mainSize and extraSlots (must NOT reload or call SetCVar!)
 cvarCalls = {}
@@ -526,6 +539,7 @@ for _, bn in ipairs({ "MultiBarRightButton1", "MultiBarLeftButton1" }) do
 end
 local savedLandscapeMain = GenshinTouchBarDB.mainSize
 eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert_eq(polestarSettings["ui.width"], 260, "Portrait must keep Polestar's window narrow")
 for _, b in ipairs(sideBarButtons) do
     assert_eq(b._mouse, false, "Portrait mode must disable mouse on faded side action bar buttons (" .. b._name .. ")")
 end
@@ -598,6 +612,14 @@ assert_eq(cvarStore["uiScale"], "0.75", "Landscape mode must restore mobileUiSca
 assert_eq(om.windowScale, 1, "Landscape mode must restore the user's OpenMap map size")
 assert_eq(om.window[1], "TOPLEFT", "Landscape mode must restore the user's OpenMap map position")
 assert_eq(GenshinTouchBarDB.portraitOpenMapBackup, nil, "OpenMap backup must be cleared after restore")
+-- Landscape puts the unit frames back beside the character (portrait had moved them to the screen's edges)
+assert_eq(_G.PlayerFrame._relPoint, "CENTER", "Landscape player frame must sit at the screen's middle")
+assert_eq(_G.PlayerFrame._point, "RIGHT", "Landscape player frame must end left of the character")
+assert_true(_G.PlayerFrame._x < 1920, "Landscape player frame must be left of the middle")
+assert_eq(_G.TargetFrame._point, "LEFT", "Landscape target frame must start right of the character")
+assert_true(_G.TargetFrame._x > 1920, "Landscape target frame must be right of the middle")
+assert_eq(_G.PlayerFrame._scale, 1.0, "Landscape player frame must be bigger than portrait's 0.78")
+assert_eq(polestarSettings["ui.width"], 360, "Back in landscape Polestar's window must be wide again")
 
 -- 11) Runtime rotation: CTRL-NUMPADDIVIDE flips the game window between landscape and portrait
 local overrideClicks = {}

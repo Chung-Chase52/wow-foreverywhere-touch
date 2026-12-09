@@ -9,7 +9,9 @@ local DEFAULTS = {
     subSize = 72,
     scale = 1.0,
     centerBarScale = 0.78,
-    polestarScale = 0.72,
+    polestarScale = 1.10,
+    -- Polestar's own window width (ui.width): wide enough in landscape that its lines aren't cut short
+    polestarWidth = 360,
     mobileUiScale = 0.75,
     pcUiScale = 0.95,
     -- 세로 풀스크린 전용 별도 프로필 (가로 모드 설정과 완전 분리)
@@ -17,6 +19,7 @@ local DEFAULTS = {
     portraitSubSize = 62,
     portraitScale = 1.0,
     portraitPolestarScale = 0.70,
+    portraitPolestarWidth = 260,
     portraitMobileUiScale = 0.64,
     portraitPcUiScale = 0.64,
     extraSlots = 0,
@@ -37,6 +40,7 @@ local PORTRAIT_KEY_MAP = {
     subSize = "portraitSubSize",
     scale = "portraitScale",
     polestarScale = "portraitPolestarScale",
+    polestarWidth = "portraitPolestarWidth",
     positions = "portraitPositions",
     mobileUiScale = "portraitMobileUiScale",
     pcUiScale = "portraitPcUiScale",
@@ -218,6 +222,13 @@ local function ApplyDefaults()
     end
     if GenshinTouchBarDB.portraitPolestarScale == 0.56 then
         GenshinTouchBarDB.portraitPolestarScale = 0.70
+    end
+    -- The guide was too small to read on a phone in landscape: raise an old smaller size once (it can still be lowered)
+    if not GenshinTouchBarDB.polestarScaleRaised then
+        GenshinTouchBarDB.polestarScaleRaised = true
+        if (tonumber(GenshinTouchBarDB.polestarScale) or 0) < 1.10 then
+            GenshinTouchBarDB.polestarScale = 1.10
+        end
     end
     if GenshinTouchBarDB.portraitMainSize == 54 or GenshinTouchBarDB.portraitMainSize == 58 then
         GenshinTouchBarDB.portraitMainSize = 86
@@ -674,9 +685,17 @@ local function ApplyQuestAndPolestarLayout()
             SuppressQuestFrame(_G[qName], false)
         end
         SuppressBlizzardTrackerClicks()
-        local ps = db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.56 or 0.72)
+        local ps = db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.70 or 1.10)
         if polestar.SetScale then
             pcall(polestar.SetScale, polestar, ps)
+        end
+        -- One Polestar width for both orientations would be cut short in landscape or too wide in portrait:
+        -- set its own setting (Polestar.Get/Set, Core/Init.lua) to this orientation's width
+        local width = db[ModeKey("polestarWidth")]
+        local P = _G["Polestar"]
+        if width and type(P) == "table" and type(P.Get) == "function" and type(P.Set) == "function"
+            and P.Get("ui.width") ~= width then
+            pcall(P.Set, "ui.width", width)
         end
         polestar:ClearAllPoints()
         if IsPortraitMode() then
@@ -1297,8 +1316,27 @@ end
 
 -- 세로 풀스크린 전용 HUD 배치 (가로 모드에서는 절대 호출하지 않아 기존 배치 100% 유지)
 -- 주의: MainMenuBar / MultiBarBottomLeft 등 보호 프레임은 절대 Show/Hide/SetScale 하지 않음.
+-- Landscape: the player's frame just left of the character at the screen's middle, the target's just right.
+-- Placed every time, as portrait moves both to the screen's edges and the game keeps a user-placed position.
+local function PlaceLandscapeUnitFrames()
+    if InCombatLockdown() then return end
+    for _, f in ipairs({
+        { _G["PlayerFrame"], "RIGHT", -110 },
+        { _G["TargetFrame"], "LEFT", 110 },
+    }) do
+        local frame, point, x = f[1], f[2], f[3]
+        if frame and frame.ClearAllPoints then
+            if frame.SetScale then pcall(frame.SetScale, frame, 1.0) end
+            if frame.SetUserPlaced then pcall(frame.SetUserPlaced, frame, true) end
+            pcall(frame.ClearAllPoints, frame)
+            pcall(frame.SetPoint, frame, point, UIParent, "CENTER", x, 20)
+        end
+    end
+end
+
 local function ApplyPortraitHudLayout()
     if not IsPortraitMode() then
+        pcall(PlaceLandscapeUnitFrames)
         if portraitDockFrame then portraitDockFrame:Hide() end
         -- 가로 모드 복귀 시 OpenMap 원래 크기·위치 복원
         local om = GetOpenMapSettings()
@@ -2251,7 +2289,7 @@ local function ToggleConfigFrame()
             valueTexts.mainSize:SetText(prefix .. "메인 크기: " .. db[ModeKey("mainSize")])
             valueTexts.subSize:SetText(prefix .. "서브 크기: " .. db[ModeKey("subSize")])
             valueTexts.scale:SetText(string.format("%s전체 스케일: %.2f", prefix, db[ModeKey("scale")]))
-            valueTexts.polestarScale:SetText(string.format("%s폴스타 크기: %.2f", prefix, db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.56 or 0.72)))
+            valueTexts.polestarScale:SetText(string.format("%s폴스타 크기: %.2f", prefix, db[ModeKey("polestarScale")] or (IsPortraitMode() and 0.70 or 1.10)))
             valueTexts.extraSlots:SetText(string.format("추가 칸 수: +%d (총 %d칸)", db.extraSlots or 0, ActiveSlotCount()))
             local curUiKey = ModeKey(pcMode and "pcUiScale" or "mobileUiScale")
             local curUiScale = db[curUiKey] or (IsPortraitMode() and 0.64 or (pcMode and 0.95 or 0.75))
@@ -2295,7 +2333,7 @@ local function ToggleConfigFrame()
         AddAdjustRow(-48,  "mainSize",       4,    40,   140)
         AddAdjustRow(-82,  "subSize",        4,    30,   110)
         AddAdjustRow(-116, "scale",          0.05, 0.6,  1.8)
-        AddAdjustRow(-150, "polestarScale",  0.04, 0.40, 1.2)
+        AddAdjustRow(-150, "polestarScale",  0.04, 0.40, 2.0)
         AddAdjustRow(-184, "extraSlots",     1,    0,    6)
 
         -- 현재 모드(PC / 모바일) 전용 UI 전체 크기 (하단 스킬바 포함, Taint 0% 공식 uiScale CVar)
