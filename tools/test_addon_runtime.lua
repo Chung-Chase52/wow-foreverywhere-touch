@@ -458,6 +458,30 @@ assert_eq(StandAndHitDB.rules[1].skipIfImmune, true, "Rule 1 Rake must have skip
 assert_true(StandAndHitDB.rules[2].healthConditions ~= nil, "Rule 2 should be execute health threshold priority")
 assert_eq(StandAndHitDB.preparationState, nil, "Apply must drop the old talent record so Stand and Hit prepares by itself")
 
+-- Toggle Barkskin + Light of Elune ON, adjust Barkskin HP% -> must produce 6 rules in priority order
+assert_true(_G.GenshinTouchBarOneBtnBarkskinBtn ~= nil, "Barkskin toggle button must exist")
+assert_true(_G.GenshinTouchBarOneBtnEluneBtn ~= nil, "Light of Elune toggle button must exist")
+_G.GenshinTouchBarOneBtnBarkskinBtn:Click()
+_G.GenshinTouchBarOneBtnBarkskinPlus:Click() -- 60 -> 65%
+_G.GenshinTouchBarOneBtnEluneBtn:Click()
+oneBtnApply:Click()
+assert_eq(#StandAndHitDB.rules, 6, "Enabling Barkskin and Light of Elune must produce 6 rules")
+assert_eq(StandAndHitDB.rules[1].spell, "나무 껍질", "Rule 1 must be Barkskin when enabled")
+assert_eq(StandAndHitDB.rules[1].condition, "missing", "Barkskin must use missing aura + skipCooldown")
+assert_eq(StandAndHitDB.rules[1].skipCooldown, true, "Barkskin must skip while on cooldown")
+assert_eq(StandAndHitDB.rules[1].healthConditions[1].unit, "player", "Barkskin checks player HP")
+assert_eq(StandAndHitDB.rules[1].healthConditions[1].percent, 65, "Barkskin HP threshold must reflect +5% click")
+assert_eq(StandAndHitDB.rules[4].spell, "엘룬의 빛", "Rule 4 must be Light of Elune right before main Bite")
+assert_eq(StandAndHitDB.rules[4].condition, "missing", "Light of Elune must use missing aura + skipCooldown")
+assert_eq(StandAndHitDB.rules[4].skipCooldown, true, "Light of Elune must skip while on cooldown")
+assert_eq(StandAndHitDB.rules[4].comboPoints.value, 5, "Light of Elune must match main Bite combo requirement")
+assert_eq(StandAndHitDB.rules[5].spell, "흉포한 이빨", "Rule 5 must be main Ferocious Bite right after Light of Elune")
+-- Toggle both back OFF so subsequent tests keep default state
+_G.GenshinTouchBarOneBtnBarkskinBtn:Click()
+_G.GenshinTouchBarOneBtnEluneBtn:Click()
+oneBtnApply:Click()
+assert_eq(#StandAndHitDB.rules, 4, "Disabling Barkskin and Light of Elune must restore 4 rules")
+
 -- A talent change request from Stand and Hit is cleared when it loads, so the one-button prepares again
 StandAndHitDB.preparationRequest = { id = "1:3", cause = "talents:abc", reason = "talent changes", dismissed = "1:3" }
 StandAndHitDB.preparationState = { talents = "old" }

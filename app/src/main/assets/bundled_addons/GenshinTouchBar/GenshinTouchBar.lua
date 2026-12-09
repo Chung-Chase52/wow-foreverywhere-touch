@@ -1990,45 +1990,69 @@ local oneBtnFrame
 -- 모바일 전용 초간단 원버튼(야드) 컨트롤 팝업:
 -- 거대한 PC용 /snh 창 대신 핵심 옵션(처형 체력%, 마무리 버블, 면역 스킵)만 직관적으로 조절하고
 -- StandAndHitDB.rules + preparedRules를 함께 저장해 /reload 즉시 자동 Prepare되게 한다.
-local function BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
-    return {
-        {
-            spell = "갈퀴 발톱",
+local function BuildFeralOneButtonRules(execPct, maxCombo, skipImmune, useBarkskin, barkskinPct, useElune)
+    local rules = {}
+    if useBarkskin == true then
+        rules[#rules + 1] = {
+            spell = "나무 껍질",
             condition = "missing",
-            auraSource = "target",
-            aura = "갈퀴 발톱",
-            unit = "target",
-            skipIfImmune = skipImmune == true,
-        },
-        {
-            spell = "흉포한 이빨",
-            condition = "always",
-            unit = "target",
-            comboPoints = { operator = "ge", value = 1 },
+            auraSource = "tracker",
+            aura = "나무 껍질",
+            unit = "player",
+            skipCooldown = true,
             healthConditions = {
-                { unit = "target", operator = "lt", percent = execPct },
+                { unit = "player", operator = "lt", percent = barkskinPct or 60 },
             },
-        },
-        {
-            spell = "흉포한 이빨",
-            condition = "always",
-            unit = "target",
-            comboPoints = { operator = "ge", value = maxCombo },
-        },
-        {
-            spell = "할퀴기",
-            condition = "always",
-            unit = "target",
+        }
+    end
+    rules[#rules + 1] = {
+        spell = "갈퀴 발톱",
+        condition = "missing",
+        auraSource = "target",
+        aura = "갈퀴 발톱",
+        unit = "target",
+        skipIfImmune = skipImmune == true,
+    }
+    rules[#rules + 1] = {
+        spell = "흉포한 이빨",
+        condition = "always",
+        unit = "target",
+        comboPoints = { operator = "ge", value = 1 },
+        healthConditions = {
+            { unit = "target", operator = "lt", percent = execPct },
         },
     }
+    if useElune == true then
+        rules[#rules + 1] = {
+            spell = "엘룬의 빛",
+            condition = "missing",
+            auraSource = "tracker",
+            aura = "엘룬의 빛",
+            unit = "player",
+            skipCooldown = true,
+            comboPoints = { operator = "ge", value = maxCombo },
+        }
+    end
+    rules[#rules + 1] = {
+        spell = "흉포한 이빨",
+        condition = "always",
+        unit = "target",
+        comboPoints = { operator = "ge", value = maxCombo },
+    }
+    rules[#rules + 1] = {
+        spell = "할퀴기",
+        condition = "always",
+        unit = "target",
+    }
+    return rules
 end
 
-local function ApplyFeralRulesToStandAndHit(execPct, maxCombo, skipImmune)
+local function ApplyFeralRulesToStandAndHit(execPct, maxCombo, skipImmune, useBarkskin, barkskinPct, useElune)
     if type(StandAndHitDB) ~= "table" then
         StandAndHitDB = {}
     end
-    local rules = BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
-    local prepared = BuildFeralOneButtonRules(execPct, maxCombo, skipImmune)
+    local rules = BuildFeralOneButtonRules(execPct, maxCombo, skipImmune, useBarkskin, barkskinPct, useElune)
+    local prepared = BuildFeralOneButtonRules(execPct, maxCombo, skipImmune, useBarkskin, barkskinPct, useElune)
     StandAndHitDB.enabled = true
     StandAndHitDB.autoPrepare = true
     StandAndHitDB.macroStartAttack = true
@@ -2058,7 +2082,7 @@ local function OpenOneButtonConfig()
 
     if not oneBtnFrame then
         local of = CreateFrame("Frame", "GenshinTouchBarOneBtnFrame", UIParent, "BackdropTemplate")
-        of:SetSize(316, 376)
+        of:SetSize(316, 486)
         of:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
         of:SetFrameStrata("DIALOG")
         of:SetMovable(true)
@@ -2090,6 +2114,9 @@ local function OpenOneButtonConfig()
         of.execPct = (db and db.feralExecPct) or 30
         of.maxCombo = (db and db.feralMaxCombo) or 5
         of.skipImmune = (db and db.feralSkipImmune) ~= false
+        of.useBarkskin = (db and db.feralUseBarkskin) == true
+        of.barkskinPct = (db and db.feralBarkskinPct) or 60
+        of.useElune = (db and db.feralUseElune) == true
 
         local enableBtn = CreateFrame("Button", "GenshinTouchBarOneBtnToggleBtn", of, "UIPanelButtonTemplate")
         enableBtn:SetSize(280, 30)
@@ -2126,8 +2153,26 @@ local function OpenOneButtonConfig()
         immuneBtn:SetSize(280, 30)
         immuneBtn:SetPoint("TOP", of, "TOP", 0, -174)
 
+        local barkskinBtn = CreateFrame("Button", "GenshinTouchBarOneBtnBarkskinBtn", of, "UIPanelButtonTemplate")
+        barkskinBtn:SetSize(182, 28)
+        barkskinBtn:SetPoint("TOPLEFT", of, "TOPLEFT", 18, -210)
+
+        local barkskinMinus = CreateFrame("Button", "GenshinTouchBarOneBtnBarkskinMinus", of, "UIPanelButtonTemplate")
+        barkskinMinus:SetSize(44, 28)
+        barkskinMinus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -66, -210)
+        barkskinMinus:SetText("-")
+
+        local barkskinPlus = CreateFrame("Button", "GenshinTouchBarOneBtnBarkskinPlus", of, "UIPanelButtonTemplate")
+        barkskinPlus:SetSize(44, 28)
+        barkskinPlus:SetPoint("TOPRIGHT", of, "TOPRIGHT", -16, -210)
+        barkskinPlus:SetText("+")
+
+        local eluneBtn = CreateFrame("Button", "GenshinTouchBarOneBtnEluneBtn", of, "UIPanelButtonTemplate")
+        eluneBtn:SetSize(280, 28)
+        eluneBtn:SetPoint("TOP", of, "TOP", 0, -244)
+
         local summary = of:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        summary:SetPoint("TOPLEFT", of, "TOPLEFT", 20, -214)
+        summary:SetPoint("TOPLEFT", of, "TOPLEFT", 20, -280)
         summary:SetWidth(276)
         if summary.SetJustifyH then summary:SetJustifyH("LEFT") end
 
@@ -2155,12 +2200,26 @@ local function OpenOneButtonConfig()
             execLbl:SetText(string.format("처형 체력: %d%% 미만 → 이빨", of.execPct))
             comboLbl:SetText(string.format("마무리 버블: %d버블 → 이빨", of.maxCombo))
             immuneBtn:SetText("출혈 면역 몹 갈퀴 스킵: " .. (of.skipImmune and "|cff38bdf8켜짐|r" or "꺼짐"))
-            summary:SetText(string.format(
-                "|cff94a3b8[현재 1번 버튼 동작 순서]|r\n1. 갈퀴 발톱 (없을 때%s)\n2. 흉포한 이빨 (%d버블 이상)\n3. 흉포한 이빨 (몹 체력 %d%% 미만 · 1버블+)\n4. 할퀴기 (0버블 / 기본)",
-                of.skipImmune and " · 면역 자동스킵" or "",
-                of.maxCombo,
-                of.execPct
-            ))
+            barkskinBtn:SetText(string.format("나무 껍질 (%d%%↓): %s", of.barkskinPct, of.useBarkskin and "|cff4ade80켜짐|r" or "꺼짐"))
+            eluneBtn:SetText("엘룬의 빛 (이빨 직전): " .. (of.useElune and "|cff4ade80켜짐|r" or "꺼짐"))
+            local lines = { "|cff94a3b8[현재 1번 버튼 동작 순서]|r" }
+            local step = 1
+            if of.useBarkskin then
+                lines[#lines + 1] = string.format("%d. 나무 껍질 (내 체력 %d%% 미만 · 쿨 완료)", step, of.barkskinPct)
+                step = step + 1
+            end
+            lines[#lines + 1] = string.format("%d. 갈퀴 발톱 (없을 때%s)", step, of.skipImmune and " · 면역 자동스킵" or "")
+            step = step + 1
+            lines[#lines + 1] = string.format("%d. 흉포한 이빨 (몹 체력 %d%% 미만 · 1버블+)", step, of.execPct)
+            step = step + 1
+            if of.useElune then
+                lines[#lines + 1] = string.format("%d. 엘룬의 빛 (%d버블+ · 쿨 완료)", step, of.maxCombo)
+                step = step + 1
+            end
+            lines[#lines + 1] = string.format("%d. 흉포한 이빨 (%d버블 이상)", step, of.maxCombo)
+            step = step + 1
+            lines[#lines + 1] = string.format("%d. 할퀴기 (0버블 / 기본)", step)
+            summary:SetText(table.concat(lines, "\n"))
         end
 
         enableBtn:SetScript("OnClick", function()
@@ -2203,6 +2262,22 @@ local function OpenOneButtonConfig()
             of.skipImmune = not of.skipImmune
             RefreshOneBtnUI()
         end)
+        barkskinBtn:SetScript("OnClick", function()
+            of.useBarkskin = not of.useBarkskin
+            RefreshOneBtnUI()
+        end)
+        barkskinMinus:SetScript("OnClick", function()
+            of.barkskinPct = math.max(5, of.barkskinPct - 5)
+            RefreshOneBtnUI()
+        end)
+        barkskinPlus:SetScript("OnClick", function()
+            of.barkskinPct = math.min(100, of.barkskinPct + 5)
+            RefreshOneBtnUI()
+        end)
+        eluneBtn:SetScript("OnClick", function()
+            of.useElune = not of.useElune
+            RefreshOneBtnUI()
+        end)
 
         local applyBtn = CreateFrame("Button", "GenshinTouchBarOneBtnApplyBtn", of, "UIPanelButtonTemplate, SecureActionButtonTemplate")
         applyBtn:SetSize(164, 32)
@@ -2218,8 +2293,11 @@ local function OpenOneButtonConfig()
                 db.feralExecPct = of.execPct
                 db.feralMaxCombo = of.maxCombo
                 db.feralSkipImmune = of.skipImmune
+                db.feralUseBarkskin = of.useBarkskin
+                db.feralBarkskinPct = of.barkskinPct
+                db.feralUseElune = of.useElune
             end
-            ApplyFeralRulesToStandAndHit(of.execPct, of.maxCombo, of.skipImmune)
+            ApplyFeralRulesToStandAndHit(of.execPct, of.maxCombo, of.skipImmune, of.useBarkskin, of.barkskinPct, of.useElune)
             -- 표범 폼(3) 1번 메인 버튼에 원버튼1(HitButton) 자동 연결
             SetCustomEntry(3, 1, {
                 kind = "click",
