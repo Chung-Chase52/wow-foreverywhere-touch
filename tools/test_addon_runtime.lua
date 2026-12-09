@@ -182,7 +182,8 @@ local function MakeFrame(frameType, name, parent, template)
     function f:GetRight() return 1920 end
     function f:GetBottom() return 0 end
     function f:ClearAllPoints() end
-    function f:SetPoint(_, _, _, x, y)
+    function f:SetPoint(_, relTo, _, x, y)
+        self._anchorTo = relTo
         if x then self._x = 1920 + x end
         if y then self._y = y end
     end
@@ -245,6 +246,10 @@ local function MakeFrame(frameType, name, parent, template)
         return fs
     end
     function f:SetCooldown() end
+    function f:SetStatusBarTexture() end
+    function f:SetStatusBarColor() end
+    function f:SetMinMaxValues(lo, hi) self._min, self._max = lo, hi end
+    function f:SetValue(v) self._value = v end
     function f:Clear() end
     function f:SetSwipeTexture() end
 
@@ -635,6 +640,12 @@ assert_eq(mouselookStops, 1, "The stop button must end mouselook")
 _G.GenshinTouchBarMouselookStopBtn:Click()
 assert_eq(mouselookStops, 1, "The stop button must do nothing when not in mouselook")
 
+-- 12-b) The app saves before it ends the game: CTRL-NUMPADPLUS reloads through a secure macro button
+assert_eq(overrideClicks["CTRL-NUMPADPLUS"], "GenshinTouchBarSaveBtn", "CTRL-NUMPADPLUS must click the save button")
+assert_eq(overrideClicks["NUMPADPLUS"], "GenshinTouchBarPcOnBtn", "Plain NUMPADPLUS must keep turning PC mode on")
+assert_true(_G.GenshinTouchBarSaveBtn._template:find("SecureActionButtonTemplate") ~= nil, "The save button must be a secure action button")
+assert_eq(_G.GenshinTouchBarSaveBtn:GetAttribute("macrotext"), "/reload", "The save button must reload the UI")
+
 -- 13) The one-button slot turns into the interact key next to something to interact with
 local stateDrivers = {}
 _G.RegisterStateDriver = function(frame, state, values) stateDrivers[frame:GetName() .. ":" .. state] = values end
@@ -672,4 +683,56 @@ assert_eq(stateDrivers["GenshinTouchBarInteractSwitch:interact"], "skill", "With
 _G.GenshinTouchBarOneBtnToggleBtn:Click()
 assert_true(stateDrivers["GenshinTouchBarInteractSwitch:interact"]:find("interact", 1, true) ~= nil, "One-button ON must interact again")
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (26/26).")
+-- 14) In combat since 1.60.1.71309 cooldowns and counts are secret values: comparing them is a Lua error,
+-- and so is handing secret numbers to SetCooldown from addon code. Duration objects are not secret.
+local secret = setmetatable({}, {
+    __lt = function() error("attempt to compare a secret number value") end,
+    __le = function() error("attempt to compare a secret number value") end,
+    __tostring = function() return "SECRET" end,
+    __concat = function() return "SECRET TEXT" end,
+})
+local durationObject = {}
+_G.issecretvalue = function(v) return v == secret end
+_G.C_ActionBar = {
+    GetActionCooldown = function() return { startTime = secret, duration = secret, isEnabled = true, isActive = true, modRate = secret } end,
+    GetActionCooldownDuration = function() return durationObject end,
+    GetActionDisplayCount = function() return secret end,
+}
+local btn2 = _G.GenshinTouchBarBtn2
+local shownDuration
+btn2.cooldown.SetCooldown = function(_, start, duration)
+    if start == secret or duration == secret then error("secret cooldown passed to SetCooldown by an addon") end
+end
+btn2.cooldown.SetCooldownFromDurationObject = function(_, d) shownDuration = d end
+local ok, err = pcall(eventFrame._scripts.OnEvent, eventFrame, "ACTIONBAR_UPDATE_COOLDOWN")
+assert_true(ok, "Secret cooldowns must not raise Lua errors: " .. tostring(err))
+assert_eq(shownDuration, durationObject, "The cooldown must come from the duration object")
+assert_eq(btn2.count:GetText(), "SECRET", "A secret count must go to the count text as it is")
+
+-- The druid mana bar takes secret mana as it is and sits right under the player frame's own power bar
+local content = MakeFrame("Frame", nil, _G.PlayerFrame)
+local manaArea = MakeFrame("Frame", nil, content)
+local powerBar = MakeFrame("StatusBar", nil, manaArea)
+powerBar:SetSize(124, 10)
+manaArea.ManaBar = powerBar
+content.ManaBarArea = manaArea
+_G.PlayerFrame.PlayerFrameContent = { PlayerFrameContentMain = content }
+_G.UnitClass = function() return "드루이드", "DRUID" end
+_G.UnitPowerType = function() return 3 end
+_G.UnitPower = function() return secret end
+_G.UnitPowerMax = function() return secret end
+ok, err = pcall(eventFrame._scripts.OnEvent, eventFrame, "UNIT_POWER_UPDATE")
+assert_true(ok, "Secret mana must not raise Lua errors: " .. tostring(err))
+local manaBar = _G.GenshinDruidManaBar
+assert_true(manaBar ~= nil, "Druid mana bar must exist in cat form")
+assert_eq(manaBar._anchorTo, powerBar, "Druid mana bar must sit under the player frame's power bar")
+assert_eq(manaBar._w, 124, "Druid mana bar must be as wide as the power bar")
+assert_eq(manaBar._value, secret, "Secret mana must go to the bar as it is")
+assert_eq(manaBar._max, secret, "Secret max mana must go to the bar as it is")
+assert_eq(manaBar.text:GetText(), "SECRET TEXT", "Secret mana must go to the text without formatting")
+_G.UnitClass, _G.UnitPowerType, _G.UnitPower, _G.UnitPowerMax = nil, nil, nil, nil
+
+_G.issecretvalue, _G.C_ActionBar = nil, nil
+btn2.cooldown.SetCooldownFromDurationObject = nil
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (28/28).")

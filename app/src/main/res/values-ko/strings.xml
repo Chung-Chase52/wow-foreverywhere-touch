@@ -693,6 +693,7 @@
     <!-- Genshin-style Touch Overlay -->
     <string name="genshin_touch_chip_on">터치 UI</string>
     <string name="genshin_touch_chip_off">터치 UI (꺼짐)</string>
+    <string name="genshin_touch_exit_saving">게임 저장 중…</string>
     <string name="genshin_touch_enable">켜기</string>
     <string name="genshin_touch_disable">숨기기</string>
     <string name="genshin_touch_edit">위치 편집</string>

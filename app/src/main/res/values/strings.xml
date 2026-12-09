@@ -1138,6 +1138,7 @@
     <!-- Genshin-style Touch Overlay -->
     <string name="genshin_touch_chip_on">Touch UI</string>
     <string name="genshin_touch_chip_off">Touch UI (Off)</string>
+    <string name="genshin_touch_exit_saving">Saving the game…</string>
     <string name="genshin_touch_enable">Enable</string>
     <string name="genshin_touch_disable">Hide</string>
     <string name="genshin_touch_edit">Calibrate</string>

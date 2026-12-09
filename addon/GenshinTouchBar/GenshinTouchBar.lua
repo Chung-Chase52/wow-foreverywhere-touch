@@ -140,6 +140,9 @@ local rotateLong, rotateShort
 -- A camera drag over a window turn can lose the right button's release, leaving the game in mouselook: the
 -- cursor stays hidden and taps do nothing. The app sees no button held and sends CTRL-NUMPADMULTIPLY to end it.
 local mouselookStopBtn
+-- The game writes SavedVariables only on logout, quit or reload, and the app ends the game by killing it:
+-- before that it sends CTRL-NUMPADPLUS, and this button reloads the UI so every addon's progress is saved.
+local saveTriggerBtn
 
 local function CaptureRotateSize()
     local res = GetCVar and GetCVar("gxWindowedResolution")
@@ -356,21 +359,74 @@ local function ResolveActionSlot(index)
     return (page - 1) * 12 + index
 end
 
+-- 1.60.1.71309부터 전투 중 쿨다운·개수가 비밀 값(secret value)이라 애드온 코드에서 비교하면 매번 Lua 오류가 난다
+-- (분당 수백 건, 오류 처리와 로그 기록으로 게임이 느려짐). 비밀 숫자는 애드온이 SetCooldown에 넘겨도 오류라,
+-- 비밀이 아닌 기간 객체(Get*CooldownDuration)를 SetCooldownFromDurationObject로 넘긴다. 개수는 SetText가 받는다.
+local function IsSecret(value)
+    return issecretvalue ~= nil and issecretvalue(value)
+end
+
+-- For clients without duration objects, whose cooldowns are plain numbers.
+-- info: SpellCooldownInfo, or { startTime, duration, isEnabled }
+local function ApplyCooldown(cooldown, info)
+    local active = info and info.isActive
+    if active == nil and info and not IsSecret(info.duration) then
+        active = (info.duration or 0) > 0 and info.isEnabled ~= false and info.isEnabled ~= 0
+    end
+    if active then
+        cooldown:SetCooldown(info.startTime, info.duration, info.modRate)
+    else
+        cooldown:Clear()
+    end
+end
+
+local function PlainCooldownInfo(start, duration, enable)
+    return { startTime = start, duration = duration, isEnabled = enable == 1 or enable == true }
+end
+
+local function ApplyActionCooldown(cooldown, action)
+    if C_ActionBar and C_ActionBar.GetActionCooldownDuration and cooldown.SetCooldownFromDurationObject then
+        cooldown:SetCooldownFromDurationObject(C_ActionBar.GetActionCooldownDuration(action))
+        return
+    end
+    ApplyCooldown(cooldown, GetActionCooldown and PlainCooldownInfo(GetActionCooldown(action)))
+end
+
+local function ApplySpellCooldown(cooldown, spell, otherName)
+    if C_Spell and C_Spell.GetSpellCooldownDuration and cooldown.SetCooldownFromDurationObject then
+        local duration = C_Spell.GetSpellCooldownDuration(spell) or (otherName and C_Spell.GetSpellCooldownDuration(otherName))
+        if duration then cooldown:SetCooldownFromDurationObject(duration) else cooldown:Clear() end
+        return
+    end
+    local info
+    if C_Spell and C_Spell.GetSpellCooldown then
+        info = C_Spell.GetSpellCooldown(spell) or (otherName and C_Spell.GetSpellCooldown(otherName))
+    elseif GetSpellCooldown then
+        info = PlainCooldownInfo(GetSpellCooldown(spell))
+    end
+    ApplyCooldown(cooldown, info)
+end
+
+-- Blizzard's action buttons put the display count straight into the text, secret or not
+local function SetActionCountText(fontString, action)
+    if C_ActionBar and C_ActionBar.GetActionDisplayCount then
+        fontString:SetText(C_ActionBar.GetActionDisplayCount(action))
+        return
+    end
+    local count = GetActionCount and GetActionCount(action)
+    fontString:SetText((count and not IsSecret(count) and count > 1) and tostring(count) or "")
+end
+
 local function UpdateButtonVisual(btn)
     local form = CurrentFormIndex()
     local custom = GetCustomEntry(form, btn.baseIndex)
     if custom and custom.kind and custom.value then
-        local tex, start, duration, enable, usable, noMana, count
+        local tex, cooldownInfo, cooldownSpell, usable, noMana, count
         if custom.kind == "spell" then
             local spellRef = custom.spellId or custom.value
             tex = (C_Spell and C_Spell.GetSpellTexture and (C_Spell.GetSpellTexture(spellRef) or C_Spell.GetSpellTexture(custom.value)))
                 or (GetSpellTexture and (GetSpellTexture(spellRef) or GetSpellTexture(custom.value)))
-            if C_Spell and C_Spell.GetSpellCooldown then
-                local cd = C_Spell.GetSpellCooldown(spellRef) or C_Spell.GetSpellCooldown(custom.value)
-                if cd then start, duration, enable = cd.startTime, cd.duration, cd.isEnabled and 1 or 0 end
-            elseif GetSpellCooldown then
-                start, duration, enable = GetSpellCooldown(spellRef)
-            end
+            cooldownSpell = spellRef
             if C_Spell and C_Spell.IsSpellUsable then
                 usable, noMana = C_Spell.IsSpellUsable(spellRef)
             elseif IsUsableSpell then
@@ -379,11 +435,12 @@ local function UpdateButtonVisual(btn)
                 usable = true
             end
             count = (GetSpellCount and GetSpellCount(spellRef)) or 0
+            if IsSecret(count) then count = 0 end
         elseif custom.kind == "item" then
             tex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(custom.itemId or custom.value))
                 or (GetItemIcon and GetItemIcon(custom.itemId or custom.value))
             if custom.itemId and GetItemCooldown then
-                start, duration, enable = GetItemCooldown(custom.itemId)
+                cooldownInfo = PlainCooldownInfo(GetItemCooldown(custom.itemId))
             end
             usable = true
             count = (GetItemCount and GetItemCount(custom.itemId or custom.value)) or 0
@@ -414,10 +471,10 @@ local function UpdateButtonVisual(btn)
         end
         btn.icon:Show()
 
-        if start and duration and duration > 0 and enable == 1 then
-            btn.cooldown:SetCooldown(start, duration)
+        if cooldownSpell then
+            ApplySpellCooldown(btn.cooldown, cooldownSpell, custom.value)
         else
-            btn.cooldown:Clear()
+            ApplyCooldown(btn.cooldown, cooldownInfo)
         end
         if custom.kind == "click" then
             local hb = _G[custom.value]
@@ -466,19 +523,8 @@ local function UpdateButtonVisual(btn)
     end
     btn.icon:Show()
 
-    local start, duration, enable = GetActionCooldown(action)
-    if start and duration and duration > 0 and enable == 1 then
-        btn.cooldown:SetCooldown(start, duration)
-    else
-        btn.cooldown:Clear()
-    end
-
-    local count = GetActionCount(action)
-    if count and count > 0 then
-        btn.count:SetText(tostring(count))
-    else
-        btn.count:SetText("")
-    end
+    ApplyActionCooldown(btn.cooldown, action)
+    SetActionCountText(btn.count, action)
 end
 
 -- 원버튼(1번 슬롯) 폼에서 죽은 대상을 잡고 있거나, 전투 밖이고 살아 있는 적을 잡지 않았을 때 상호작용 대상(NPC·채집물·시체)이 있으면
@@ -681,8 +727,16 @@ UpdateDruidManaBar = function()
     if not pf then return end
     if not druidManaBar then
         local bar = CreateFrame("StatusBar", "GenshinDruidManaBar", pf)
-        bar:SetSize(118, 11)
-        bar:SetPoint("TOPLEFT", pf, "BOTTOMLEFT", 106, 22)
+        -- Right under the frame's own power bar, where Blizzard puts its alternate mana bar (124x9, 2 px below)
+        local content = pf.PlayerFrameContent and pf.PlayerFrameContent.PlayerFrameContentMain
+        local powerBar = content and content.ManaBarArea and content.ManaBarArea.ManaBar
+        if powerBar then
+            bar:SetSize(powerBar:GetWidth(), 9)
+            bar:SetPoint("TOPLEFT", powerBar, "BOTTOMLEFT", 0, -2)
+        else
+            bar:SetSize(118, 11)
+            bar:SetPoint("TOPLEFT", pf, "BOTTOMLEFT", 106, 22)
+        end
         bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
         bar:SetStatusBarColor(0.15, 0.48, 0.98, 0.95)
 
@@ -705,13 +759,14 @@ UpdateDruidManaBar = function()
     local powerType = UnitPowerType("player")
     -- 표범(기력=3) / 곰(분노=1) 등 마나(0)가 아닌 변신 폼일 때만 기력/분노 아래에 마나바 표시
     if powerType ~= 0 then
+        -- Mana can be a secret value in combat: bars and text take it as it is, but it must not be compared or formatted
         local curMana = UnitPower("player", 0) or 0
         local maxMana = UnitPowerMax("player", 0) or 1
-        if maxMana <= 0 then maxMana = 1 end
+        if not IsSecret(maxMana) and maxMana <= 0 then maxMana = 1 end
         druidManaBar:SetMinMaxValues(0, maxMana)
         druidManaBar:SetValue(curMana)
         if druidManaBar.text then
-            druidManaBar.text:SetText(string.format("%d / %d", curMana, maxMana))
+            druidManaBar.text:SetText(curMana .. " / " .. maxMana)
         end
         druidManaBar:Show()
     else
@@ -1003,16 +1058,12 @@ UpdatePortraitBottomDock = function()
                     end
                 end
                 if ab.cooldown then
-                    local start, duration, enable = 0, 0, 0
-                    if custom.kind == "spell" and GetSpellCooldown then
-                        start, duration, enable = GetSpellCooldown(custom.name)
+                    if custom.kind == "spell" then
+                        ApplySpellCooldown(ab.cooldown, custom.name)
                     elseif custom.kind == "item" and custom.id and GetItemCooldown then
-                        start, duration, enable = GetItemCooldown(custom.id)
-                    end
-                    if start and duration and duration > 0 and enable ~= 0 then
-                        ab.cooldown:SetCooldown(start, duration)
-                    elseif ab.cooldown.Clear then
-                        ab.cooldown:Clear()
+                        ApplyCooldown(ab.cooldown, PlainCooldownInfo(GetItemCooldown(custom.id)))
+                    else
+                        ApplyCooldown(ab.cooldown, nil)
                     end
                 end
             else
@@ -1039,17 +1090,11 @@ UpdatePortraitBottomDock = function()
                 else
                     ab.icon:Hide()
                 end
-                if ab.count and GetActionCount then
-                    local cnt = GetActionCount(slotId) or 0
-                    ab.count:SetText(cnt > 1 and tostring(cnt) or "")
+                if ab.count then
+                    SetActionCountText(ab.count, slotId)
                 end
-                if ab.cooldown and GetActionCooldown then
-                    local start, duration, enable = GetActionCooldown(slotId)
-                    if start and duration and duration > 0 and enable == 1 then
-                        ab.cooldown:SetCooldown(start, duration)
-                    elseif ab.cooldown.Clear then
-                        ab.cooldown:Clear()
-                    end
+                if ab.cooldown then
+                    ApplyActionCooldown(ab.cooldown, slotId)
                 end
             end
         end
@@ -1578,6 +1623,9 @@ local function ApplyLayoutAndBindings()
     end
     if mouselookStopBtn then
         SetOverrideBindingClick(bindingOwner, true, "CTRL-NUMPADMULTIPLY", mouselookStopBtn:GetName(), "LeftButton")
+    end
+    if saveTriggerBtn then
+        SetOverrideBindingClick(bindingOwner, true, "CTRL-NUMPADPLUS", saveTriggerBtn:GetName(), "LeftButton")
     end
 
     ApplyDefaultBarVisibility()
@@ -2574,6 +2622,14 @@ local function CreateRadialButtons()
     mouselookStopBtn:SetScript("OnClick", function()
         if MouselookStop and IsMouselooking and IsMouselooking() then MouselookStop() end
     end)
+
+    -- /reload needs a secure macro button (a plain OnClick may not reload)
+    saveTriggerBtn = CreateFrame("Button", "GenshinTouchBarSaveBtn", UIParent, "SecureActionButtonTemplate")
+    saveTriggerBtn:SetSize(1, 1)
+    saveTriggerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    saveTriggerBtn:RegisterForClicks("AnyDown", "AnyUp")
+    saveTriggerBtn:SetAttribute("type", "macro")
+    saveTriggerBtn:SetAttribute("macrotext", "/reload")
 
     chatOpenTriggerBtn = CreateFrame("Button", "GenshinTouchBarChatOpenBtn", UIParent)
     chatOpenTriggerBtn:SetSize(1, 1)

@@ -21,6 +21,29 @@ object GenshinTouchSync {
         val lastModified: Long,
     )
 
+    /** WoW Forever / World of Warcraft folders under shared storage that hold game flavors. */
+    fun gameRoots(): List<File> {
+        val ext = Environment.getExternalStorageDirectory() ?: return emptyList()
+        return listOf("WoW Forever", "World of Warcraft").map { File(ext, it) }.filter { it.isDirectory }
+    }
+
+    /**
+     * When any addon's SavedVariables file (account or character) was last written, 0 when there is none.
+     * The game writes them all on a reload, so a newer time means a save went through.
+     */
+    fun newestSavedVariablesTime(roots: List<File> = gameRoots()): Long {
+        var newest = 0L
+        for (root in roots) {
+            root.listFiles()?.forEach { flavor ->
+                if (!flavor.isDirectory || !flavor.name.startsWith("_")) return@forEach
+                File(flavor, "WTF/Account").walkTopDown().maxDepth(6)
+                    .filter { it.isFile && it.name.endsWith(".lua") && it.parentFile?.name == "SavedVariables" }
+                    .forEach { newest = maxOf(newest, it.lastModified()) }
+            }
+        }
+        return newest
+    }
+
     /** 가장 최근에 갱신된 SavedVariables/GenshinTouchBar.lua 파일을 찾는다. */
     fun findLatestSavedVariables(): SyncFileInfo? {
         val ext = Environment.getExternalStorageDirectory() ?: return null

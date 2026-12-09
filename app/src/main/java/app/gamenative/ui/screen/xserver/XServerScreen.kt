@@ -120,6 +120,7 @@ import app.gamenative.utils.downloader.GraphicsDriverDownloader
 import app.gamenative.utils.BrightnessManager
 import app.gamenative.utils.downloader.WinComponentDownloader
 import app.gamenative.utils.WineProcessSnapshotHelper
+import app.gamenative.wow.touch.GenshinTouchSync
 import app.gamenative.wow.ui.BackPressGuard
 import com.winlator.alsaserver.ALSAClient
 import com.winlator.container.Container
@@ -188,6 +189,7 @@ import com.winlator.xserver.ScreenInfo
 import com.winlator.xserver.ShmFramePacer
 import com.winlator.xserver.Window
 import com.winlator.xserver.WindowManager
+import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
 import com.winlator.xserver.extensions.PresentExtension
 import kotlinx.coroutines.CompletableDeferred
@@ -1369,7 +1371,17 @@ fun XServerScreen(
                     PluviaApp.xEnvironment?.resumeGameProcesses()
                 }
                 clearOverlayPauseState()
-                exit(xServerView!!.getxServer().winHandler, frameRating, container, appId, onExit, navigateBack, "quick_menu")
+                val xServer = xServerView!!.getxServer()
+                // The game keeps addon progress (guide steps, settings) only once it saves, and exit() kills it:
+                // ask the addon to reload, which saves, and wait for the saved files before ending the game.
+                if (exitSaveRequested.compareAndSet(false, true)) {
+                    SnackbarManager.show(context.getString(R.string.genshin_touch_exit_saving))
+                    scope.launch {
+                        saveGameBeforeExit(xServer)
+                        exitSaveRequested.set(false)
+                        exit(xServer.winHandler, frameRating, container, appId, onExit, navigateBack, "quick_menu")
+                    }
+                }
                 true
             }
 
@@ -3998,6 +4010,24 @@ private fun getWineStartCommand(
 
     return if (args.contains("ARM64", ignoreCase = true)) args else "winhandler.exe $args"
 }
+private val exitSaveRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+// GenshinTouchBar reloads the UI on CTRL-NUMPADPLUS, and a reload writes every SavedVariables file.
+// Waits until one is newer than before, or gives up (not in the world, or no addon) after a few seconds.
+private suspend fun saveGameBeforeExit(xServer: XServer) {
+    val before = withContext(Dispatchers.IO) { GenshinTouchSync.newestSavedVariablesTime() }
+    xServer.injectKeyPress(XKeycode.KEY_CTRL_L)
+    xServer.injectKeyPress(XKeycode.KEY_KP_ADD)
+    delay(60L)
+    xServer.injectKeyRelease(XKeycode.KEY_KP_ADD)
+    xServer.injectKeyRelease(XKeycode.KEY_CTRL_L)
+    withTimeoutOrNull(6000L) {
+        while (withContext(Dispatchers.IO) { GenshinTouchSync.newestSavedVariablesTime() } <= before) delay(250L)
+        // The files are written one after another: let the rest finish
+        delay(700L)
+    }
+}
+
 private fun exit(
     winHandler: WinHandler?,
     frameRating: FrameRating?,
