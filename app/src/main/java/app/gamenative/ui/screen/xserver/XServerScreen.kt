@@ -1377,7 +1377,7 @@ fun XServerScreen(
                 if (exitSaveRequested.compareAndSet(false, true)) {
                     SnackbarManager.show(context.getString(R.string.genshin_touch_exit_saving))
                     scope.launch {
-                        saveGameBeforeExit(xServer)
+                        saveGameBeforeExit(context, xServer)
                         exitSaveRequested.set(false)
                         exit(xServer.winHandler, frameRating, container, appId, onExit, navigateBack, "quick_menu")
                     }
@@ -4014,7 +4014,7 @@ private val exitSaveRequested = java.util.concurrent.atomic.AtomicBoolean(false)
 
 // GenshinTouchBar reloads the UI on CTRL-NUMPADPLUS, and a reload writes every SavedVariables file.
 // Waits until one is newer than before, or gives up (not in the world, or no addon) after a few seconds.
-private suspend fun saveGameBeforeExit(xServer: XServer) {
+private suspend fun saveGameBeforeExit(context: android.content.Context, xServer: XServer) {
     val before = withContext(Dispatchers.IO) { GenshinTouchSync.newestSavedVariablesTime() }
     xServer.injectKeyPress(XKeycode.KEY_CTRL_L)
     xServer.injectKeyPress(XKeycode.KEY_KP_ADD)
@@ -4025,6 +4025,11 @@ private suspend fun saveGameBeforeExit(xServer: XServer) {
         while (withContext(Dispatchers.IO) { GenshinTouchSync.newestSavedVariablesTime() } <= before) delay(250L)
         // The files are written one after another: let the rest finish
         delay(700L)
+    }
+    if (app.gamenative.wow.touch.PolestarCloudSync.isConfigured(context)) {
+        withTimeoutOrNull(6000L) {
+            app.gamenative.wow.touch.PolestarCloudSync.uploadIfNewer(context)
+        }
     }
 }
 

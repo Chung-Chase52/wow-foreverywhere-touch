@@ -36,10 +36,19 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import app.gamenative.wow.touch.PolestarCloudSync
+import kotlinx.coroutines.launch
 import app.gamenative.wow.ui.components.ForeverArt
 import app.gamenative.wow.ui.components.GameIcon
 import app.gamenative.wow.ui.components.GameIconImage
@@ -171,6 +180,11 @@ private fun PlayTile(launcher: LauncherController, onOpenGame: () -> Unit, modif
                     else -> FwActionBar(stringResource(R.string.fw_play), enabled = launcher.canPlay)
                 }
                 if (!launcher.busy && !launcher.filesMissing) {
+                    val context = LocalContext.current
+                    val scope = rememberCoroutineScope()
+                    var showPolestarDialog by remember { mutableStateOf(false) }
+                    var polestarConfigured by remember { mutableStateOf(PolestarCloudSync.isConfigured(context)) }
+                    var polestarStatus by remember { mutableStateOf(PolestarCloudSync.getLastStatus(context)) }
                     val portraitOn = launcher.launchPortrait
                     Box(
                         modifier = Modifier
@@ -196,6 +210,89 @@ private fun PlayTile(launcher: LauncherController, onOpenGame: () -> Unit, modif
                                 fontSize = 12.sp,
                             ),
                             maxLines = 1,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (polestarConfigured) Color(0xFF10B981).copy(alpha = 0.22f) else Fw.Stone2,
+                                Fw.Shape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (polestarConfigured) Color(0xFF34D399) else Fw.Ash.copy(alpha = 0.45f),
+                                Fw.Shape,
+                            )
+                            .clickable {
+                                polestarStatus = PolestarCloudSync.getLastStatus(context)
+                                showPolestarDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = if (polestarConfigured) "폴스타 동기화 ON" else "폴스타 동기화",
+                            style = Fw.Label.copy(
+                                color = if (polestarConfigured) Color(0xFF34D399) else Fw.Bone,
+                                fontSize = 12.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                    if (showPolestarDialog) {
+                        var tokenInput by remember { mutableStateOf(PolestarCloudSync.getToken(context)) }
+                        var syncing by remember { mutableStateOf(false) }
+                        AlertDialog(
+                            onDismissRequest = { if (!syncing) showPolestarDialog = false },
+                            title = { Text("폴스타 진행상태 동기화") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        "GitHub 토큰(Contents 읽기/쓰기 권한)을 한 번만 입력하면 실행 전 자동 받기, 종료 시 자동 업로드됩니다.",
+                                        style = Fw.Secondary,
+                                    )
+                                    OutlinedTextField(
+                                        value = tokenInput,
+                                        onValueChange = { tokenInput = it },
+                                        label = { Text("GitHub Personal Access Token") },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    if (polestarStatus.isNotEmpty()) {
+                                        Text(polestarStatus, style = Fw.Data.copy(color = Fw.Ok))
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    enabled = !syncing,
+                                    onClick = {
+                                        PolestarCloudSync.setToken(context, tokenInput)
+                                        polestarConfigured = PolestarCloudSync.isConfigured(context)
+                                        if (!polestarConfigured) {
+                                            polestarStatus = "토큰 해제됨"
+                                            return@TextButton
+                                        }
+                                        syncing = true
+                                        polestarStatus = "동기화 중..."
+                                        scope.launch {
+                                            val res = PolestarCloudSync.syncNow(context)
+                                            polestarStatus = res.message
+                                            syncing = false
+                                        }
+                                    },
+                                ) {
+                                    Text(if (syncing) "동기화 중..." else "저장 · 지금 동기화")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    enabled = !syncing,
+                                    onClick = { showPolestarDialog = false },
+                                ) {
+                                    Text("닫기")
+                                }
+                            },
                         )
                     }
                 }

@@ -339,6 +339,12 @@ class LauncherController(
                         }
                     }
                 }
+                if (app.gamenative.wow.touch.PolestarCloudSync.isConfigured(context)) {
+                    statusText = "폴스타 진행상태 동기화 중..."
+                    kotlinx.coroutines.withTimeoutOrNull(6000L) {
+                        app.gamenative.wow.touch.PolestarCloudSync.downloadIfNewer(context)
+                    }
+                }
                 statusText = context.getString(R.string.fw_booting_game)
                 onLaunch(containerId)
             } catch (e: CancellationException) {
