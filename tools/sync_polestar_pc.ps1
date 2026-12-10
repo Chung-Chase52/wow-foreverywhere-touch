@@ -141,13 +141,26 @@ function Invoke-SyncPass {
 Invoke-SyncPass
 if ($Once) { exit 0 }
 
-Write-Output "Polestar 자동 감시 시작 (${IntervalSeconds}초 간격, 종료: Ctrl+C)"
+Write-Output "Polestar 자동 감시 시작 (로컬 ${IntervalSeconds}초 / 원격 60초 간격, 종료: Ctrl+C)"
 [long]$lastSeen = (Get-LocalPolestar -Root $WtfDir).UpdatedAt
+$lastRemoteCheck = Get-Date
 while ($true) {
     Start-Sleep -Seconds $IntervalSeconds
     $cur = (Get-LocalPolestar -Root $WtfDir).UpdatedAt
     if ($cur -ne $lastSeen) {
         $lastSeen = $cur
         try { Invoke-SyncPass } catch { Write-Warning $_.Exception.Message }
+        $lastRemoteCheck = Get-Date
+    } elseif (((Get-Date) - $lastRemoteCheck).TotalSeconds -ge 60) {
+        $lastRemoteCheck = Get-Date
+        $wowRunning = Get-Process -Name 'Wow', 'WowClassic', 'WowB', 'Wow-64' -ErrorAction SilentlyContinue
+        if (-not $wowRunning) {
+            try {
+                Invoke-SyncPass
+                $lastSeen = (Get-LocalPolestar -Root $WtfDir).UpdatedAt
+            } catch {
+                Write-Warning $_.Exception.Message
+            }
+        }
     }
 }
