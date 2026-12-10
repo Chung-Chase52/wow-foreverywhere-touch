@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -442,31 +444,50 @@ fun GenshinTouchOverlay(
             val isPortraitScreen = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
                 android.content.res.Configuration.ORIENTATION_PORTRAIT
 
-            // 1. 좌측 하단 가상 조이스틱 (자체 영역만 터치 수신, 편집 모드에서는 드래그로 위치 이동)
-            VirtualJoystickPad(
-                config = config,
-                editMode = editMode,
-                resumeToken = resumeToken,
-                onMove = { nx, ny ->
-                    controller.updateJoystick(nx, ny, config.joyDeadzone, config.joystickMode)
-                },
-                onRelease = { controller.releaseJoystick() },
-                onDragPosition = { newStartDp, newBottomDp ->
-                    config = config.copy(
-                        joyMarginStartDp = newStartDp.coerceIn(4f, 320f),
-                        joyMarginBottomDp = newBottomDp.coerceIn(4f, 220f),
-                    )
-                },
-                onDragPositionEnd = {
-                    GenshinTouchConfigStore.save(context, config)
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(
-                        start = if (isPortraitScreen) 18.dp else config.joyMarginStartDp.dp,
-                        bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 158f).dp else config.joyMarginBottomDp.dp,
-                    ),
-            )
+            // 1. 좌측 하단 가상 조이스틱 (플로팅 영역형 또는 고정형, 편집 모드에서는 드래그로 위치 이동)
+            if (config.floatingJoystick && !editMode && !dragMode) {
+                FloatingVirtualJoystickZone(
+                    config = config,
+                    isPortraitScreen = isPortraitScreen,
+                    rootWidthPx = rootWidthPx,
+                    rootHeightPx = rootHeightPx,
+                    resumeToken = resumeToken,
+                    controller = controller,
+                    onMove = { nx, ny ->
+                        controller.updateJoystick(nx, ny, config.joyDeadzone, JoystickInputMode.ANALOG_GAMEPAD)
+                    },
+                    onRelease = { controller.releaseJoystick() },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(if (isPortraitScreen) 0.46f else 0.38f)
+                        .fillMaxHeight(if (isPortraitScreen) 0.45f else 0.58f),
+                )
+            } else if (!dragMode) {
+                VirtualJoystickPad(
+                    config = config,
+                    editMode = editMode,
+                    resumeToken = resumeToken,
+                    onMove = { nx, ny ->
+                        controller.updateJoystick(nx, ny, config.joyDeadzone, JoystickInputMode.ANALOG_GAMEPAD)
+                    },
+                    onRelease = { controller.releaseJoystick() },
+                    onDragPosition = { newStartDp, newBottomDp ->
+                        config = config.copy(
+                            joyMarginStartDp = newStartDp.coerceIn(4f, 320f),
+                            joyMarginBottomDp = newBottomDp.coerceIn(4f, 220f),
+                        )
+                    },
+                    onDragPositionEnd = {
+                        GenshinTouchConfigStore.save(context, config)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(
+                            start = if (isPortraitScreen) 18.dp else config.joyMarginStartDp.dp,
+                            bottom = if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 158f).dp else config.joyMarginBottomDp.dp,
+                        ),
+                )
+            }
 
             // 2. 우측 하단 스킬 버튼들 (1~12, 꾹 누르면 연속 시전 + 편집 모드에서 자유 드래그 배치)
             //    드래그 모드(dragMode)에서는 인게임 WoW 버튼을 손가락으로 직접 끌어 옮길 수 있도록 터치를 통과시킨다.
@@ -852,20 +873,14 @@ fun GenshinTouchOverlay(
                             },
                         )
                         OverlayChip(
-                            text = if (config.joystickMode == JoystickInputMode.ANALOG_GAMEPAD) {
-                                stringResource(R.string.genshin_touch_mode_analog)
-                            } else {
-                                stringResource(R.string.genshin_touch_mode_wasd)
-                            },
-                            active = config.joystickMode == JoystickInputMode.ANALOG_GAMEPAD,
+                            text = if (config.floatingJoystick) "스틱: 플로팅" else "스틱: 고정형",
+                            active = config.floatingJoystick,
                             onClick = {
                                 controller.releaseJoystick()
-                                val nextMode = if (config.joystickMode == JoystickInputMode.ANALOG_GAMEPAD) {
-                                    JoystickInputMode.WASD_8WAY
-                                } else {
-                                    JoystickInputMode.ANALOG_GAMEPAD
-                                }
-                                val next = config.copy(joystickMode = nextMode)
+                                val next = config.copy(
+                                    floatingJoystick = !config.floatingJoystick,
+                                    joystickMode = JoystickInputMode.ANALOG_GAMEPAD,
+                                )
                                 config = next
                                 GenshinTouchConfigStore.save(context, next)
                             },
@@ -1116,6 +1131,150 @@ private fun CameraTouchLayer(
             }
         },
     )
+}
+
+@Composable
+private fun FloatingVirtualJoystickZone(
+    config: GenshinTouchConfig,
+    isPortraitScreen: Boolean,
+    rootWidthPx: Float,
+    rootHeightPx: Float,
+    resumeToken: Int,
+    controller: GenshinTouchController,
+    onMove: (Float, Float) -> Unit,
+    onRelease: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val sizePx = with(density) { config.joySizeDp.dp.toPx() }
+    val outerRadius = sizePx / 2f - 4f
+    val maxRadius = sizePx * 0.38f
+    val dragSlopPx = with(density) { 8.dp.toPx() }
+    val doubleTapSlopPx = with(density) { 36.dp.toPx() }
+    val restStartPx = with(density) { (if (isPortraitScreen) 18f else config.joyMarginStartDp).dp.toPx() }
+    val restBottomPx = with(density) {
+        (if (isPortraitScreen) maxOf(config.joyMarginBottomDp, 158f) else config.joyMarginBottomDp).dp.toPx()
+    }
+
+    var active by remember { mutableStateOf(false) }
+    var anchorX by remember { mutableFloatStateOf(0f) }
+    var anchorY by remember { mutableFloatStateOf(0f) }
+    var knobOffsetX by remember { mutableFloatStateOf(0f) }
+    var knobOffsetY by remember { mutableFloatStateOf(0f) }
+    var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+    var lastTapPos by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(resumeToken) {
+        active = false
+        knobOffsetX = 0f
+        knobOffsetY = 0f
+    }
+
+    Box(
+        modifier = modifier
+            .pointerInput(config.joySizeDp, config.joyDeadzone, rootWidthPx, rootHeightPx, resumeToken) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val startPos = down.position
+                    val zoneW = size.width.toFloat().coerceAtLeast(1f)
+                    val zoneH = size.height.toFloat().coerceAtLeast(1f)
+                    val cx = startPos.x.coerceIn(outerRadius, (zoneW - outerRadius).coerceAtLeast(outerRadius))
+                    val cy = startPos.y.coerceIn(outerRadius, (zoneH - outerRadius).coerceAtLeast(outerRadius))
+                    var activated = false
+
+                    fun dispatch(pos: Offset) {
+                        val dx = pos.x - cx
+                        val dy = pos.y - cy
+                        val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                        val clamped = if (dist > maxRadius && dist > 0f) maxRadius / dist else 1f
+                        knobOffsetX = dx * clamped
+                        knobOffsetY = dy * clamped
+                        val nx = (knobOffsetX / maxRadius).coerceIn(-1f, 1f)
+                        val ny = (knobOffsetY / maxRadius).coerceIn(-1f, 1f)
+                        onMove(nx, ny)
+                    }
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            val pos = change.position
+                            if (!activated) {
+                                val moved = hypot((pos.x - startPos.x).toDouble(), (pos.y - startPos.y).toDouble()).toFloat()
+                                if (moved >= dragSlopPx) {
+                                    activated = true
+                                    active = true
+                                    anchorX = cx
+                                    anchorY = cy
+                                    dispatch(pos)
+                                }
+                            } else {
+                                dispatch(pos)
+                            }
+                            change.consume()
+                        }
+                    } finally {
+                        if (activated) {
+                            active = false
+                            knobOffsetX = 0f
+                            knobOffsetY = 0f
+                            onRelease()
+                        }
+                    }
+
+                    // 짧은 탭은 인게임 클릭(좌클릭 / 320ms 내 더블탭 우클릭)으로 그대로 전달
+                    if (!activated && rootWidthPx > 0f && rootHeightPx > 0f) {
+                        val screenX = startPos.x
+                        val screenY = (rootHeightPx - zoneH) + startPos.y
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val tapDist = hypot((screenX - lastTapPos.x).toDouble(), (screenY - lastTapPos.y).toDouble()).toFloat()
+                        if (now - lastTapTimeMs <= 320L && tapDist <= doubleTapSlopPx) {
+                            lastTapTimeMs = 0L
+                            controller.injectRightTap(screenX, screenY, rootWidthPx, rootHeightPx)
+                        } else {
+                            lastTapTimeMs = now
+                            lastTapPos = Offset(screenX, screenY)
+                            controller.injectLeftTap(screenX, screenY, rootWidthPx, rootHeightPx)
+                        }
+                    }
+                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val restCenter = Offset(
+                x = (restStartPx + sizePx / 2f).coerceIn(outerRadius, (size.width - outerRadius).coerceAtLeast(outerRadius)),
+                y = (size.height - restBottomPx - sizePx / 2f).coerceIn(outerRadius, (size.height - outerRadius).coerceAtLeast(outerRadius)),
+            )
+            val center = if (active) Offset(anchorX, anchorY) else restCenter
+            val baseAlpha = if (active) config.joyAlpha.coerceAtLeast(0.45f) else (config.joyAlpha * 0.45f)
+
+            drawCircle(
+                color = Color.Black.copy(alpha = baseAlpha * 0.45f),
+                radius = outerRadius,
+                center = center,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = baseAlpha),
+                radius = outerRadius,
+                center = center,
+                style = Stroke(width = 2f),
+            )
+            drawCircle(
+                color = if (active) {
+                    Color(0xFF38BDF8).copy(alpha = 0.85f)
+                } else {
+                    Color.White.copy(alpha = baseAlpha)
+                },
+                radius = outerRadius * 0.38f,
+                center = Offset(center.x + knobOffsetX, center.y + knobOffsetY),
+            )
+        }
+    }
 }
 
 @Composable

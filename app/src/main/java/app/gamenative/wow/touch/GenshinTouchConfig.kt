@@ -29,6 +29,7 @@ data class SkillOffsetDp(
 data class GenshinTouchConfig(
     val enabled: Boolean = true,
     val joystickMode: JoystickInputMode = JoystickInputMode.ANALOG_GAMEPAD,
+    val floatingJoystick: Boolean = true,
     val joyMarginStartDp: Float = 28f,
     val joyMarginBottomDp: Float = 28f,
     val joySizeDp: Float = 148f,
@@ -208,6 +209,7 @@ object GenshinTouchConfigStore {
         return GenshinTouchConfig(
             enabled = prefs.getBoolean("enabled", d.enabled),
             joystickMode = mode,
+            floatingJoystick = prefs.getBoolean("floatingJoystick", d.floatingJoystick),
             joyMarginStartDp = prefs.getFloat("joyMarginStartDp", d.joyMarginStartDp),
             joyMarginBottomDp = prefs.getFloat("joyMarginBottomDp", d.joyMarginBottomDp),
             joySizeDp = prefs.getFloat("joySizeDp", d.joySizeDp),
@@ -232,6 +234,7 @@ object GenshinTouchConfigStore {
             .putInt("configVersion", CONFIG_VERSION)
             .putBoolean("enabled", config.enabled)
             .putString("joystickMode", config.joystickMode.name)
+            .putBoolean("floatingJoystick", config.floatingJoystick)
             .putFloat("joyMarginStartDp", config.joyMarginStartDp)
             .putFloat("joyMarginBottomDp", config.joyMarginBottomDp)
             .putFloat("joySizeDp", config.joySizeDp)
