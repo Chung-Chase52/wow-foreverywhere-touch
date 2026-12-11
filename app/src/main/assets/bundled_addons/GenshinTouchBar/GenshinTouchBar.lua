@@ -574,6 +574,7 @@ end
 
 local UpdatePortraitBottomDock
 local UpdateDruidManaBar
+local UpdateComboBubbles
 
 local function UpdateAllVisuals()
     for _, btn in ipairs(buttons) do
@@ -587,6 +588,9 @@ local function UpdateAllVisuals()
     end
     if UpdateDruidManaBar then
         pcall(UpdateDruidManaBar)
+    end
+    if UpdateComboBubbles then
+        pcall(UpdateComboBubbles)
     end
 end
 
@@ -791,6 +795,74 @@ UpdateDruidManaBar = function()
     else
         druidManaBar:Hide()
     end
+end
+
+-- 표범 폼 콤보 포인트(버블)를 캐릭터와 길안내 화살표(가로 y=150, 세로 y=200) 사이에 크게 띄운다.
+-- 콤보 포인트는 보스전 등에서 비밀 값이라 비교할 수 없어, 버블마다 (i-1 ~ i) 범위의 StatusBar에 값을 그대로 넘겨 채운다.
+local COMBO_BUBBLE_Y = { landscape = 85, portrait = 115 }
+local COMBO_BUBBLE_COUNT = 5
+local COMBO_BUBBLE_SIZE = 30
+local COMBO_BUBBLE_GAP = 8
+local comboBubbleFrame = nil
+local comboBubbleY = nil
+
+UpdateComboBubbles = function()
+    if not UnitClass or not UnitPower or not UnitPowerType then return end
+    local _, classToken = UnitClass("player")
+    local inCatForm = classToken == "DRUID" and UnitPowerType("player") == 3
+    if not inCatForm then
+        if comboBubbleFrame then comboBubbleFrame:Hide() end
+        return
+    end
+    if not comboBubbleFrame then
+        local f = CreateFrame("Frame", "GenshinComboBubbles", UIParent)
+        f:SetSize(COMBO_BUBBLE_COUNT * COMBO_BUBBLE_SIZE + (COMBO_BUBBLE_COUNT - 1) * COMBO_BUBBLE_GAP, COMBO_BUBBLE_SIZE)
+        f:SetFrameStrata("MEDIUM")
+        f:EnableMouse(false)
+        f.bubbles = {}
+        for i = 1, COMBO_BUBBLE_COUNT do
+            local bar = CreateFrame("StatusBar", nil, f)
+            bar:SetSize(COMBO_BUBBLE_SIZE, COMBO_BUBBLE_SIZE)
+            bar:SetPoint("LEFT", f, "LEFT", (i - 1) * (COMBO_BUBBLE_SIZE + COMBO_BUBBLE_GAP), 0)
+            bar:SetMinMaxValues(i - 1, i)
+            bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+            bar:SetStatusBarColor(1, 0.55, 0.1, 1)
+
+            local mask = bar:CreateMaskTexture()
+            mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(bar)
+
+            local ring = bar:CreateTexture(nil, "BACKGROUND", nil, -2)
+            ring:SetPoint("TOPLEFT", bar, "TOPLEFT", -2, 2)
+            ring:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 2, -2)
+            ring:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+            ring:SetVertexColor(1, 0.85, 0.35, 0.95)
+
+            local bg = bar:CreateTexture(nil, "BACKGROUND", nil, -1)
+            bg:SetAllPoints(bar)
+            bg:SetColorTexture(0.08, 0.05, 0.03, 0.8)
+            bg:AddMaskTexture(mask)
+
+            local fill = bar.GetStatusBarTexture and bar:GetStatusBarTexture()
+            if fill then fill:AddMaskTexture(mask) end
+            f.bubbles[i] = bar
+        end
+        comboBubbleFrame = f
+    end
+
+    local y = IsPortraitMode() and COMBO_BUBBLE_Y.portrait or COMBO_BUBBLE_Y.landscape
+    if comboBubbleY ~= y then
+        comboBubbleFrame:ClearAllPoints()
+        comboBubbleFrame:SetPoint("CENTER", UIParent, "CENTER", 0, y)
+        comboBubbleY = y
+    end
+
+    -- Combo points can be a secret value: hand it to every bar as it is, never compare it
+    local points = UnitPower("player", 4) or 0
+    for i = 1, COMBO_BUBBLE_COUNT do
+        comboBubbleFrame.bubbles[i]:SetValue(points)
+    end
+    comboBubbleFrame:Show()
 end
 
 -- OpenMap(Map/Window.lua)은 창 모드 지도의 SetScale/SetPoint/SetSize에 훅을 걸어

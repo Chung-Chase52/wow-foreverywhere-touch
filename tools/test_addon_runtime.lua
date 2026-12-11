@@ -790,6 +790,23 @@ assert_eq(manaBar._w, 124, "Druid mana bar must be as wide as the power bar")
 assert_eq(manaBar._value, secret, "Secret mana must go to the bar as it is")
 assert_eq(manaBar._max, secret, "Secret max mana must go to the bar as it is")
 assert_eq(manaBar.text:GetText(), "SECRET TEXT", "Secret mana must go to the text without formatting")
+
+-- Cat form combo points (bubbles) sit big between the character and the guide arrow, and take secret points as they are
+local bubbles = _G.GenshinComboBubbles
+assert_true(bubbles ~= nil and bubbles:IsShown(), "Combo bubbles must show in cat form")
+assert_eq(bubbles._point, "CENTER", "Combo bubbles must be anchored at the screen's middle")
+assert_true(bubbles._y > 0 and bubbles._y < _G.PolestarNavArrow._y, "Combo bubbles must sit between the character and the guide arrow")
+assert_eq(#bubbles.bubbles, 5, "There must be five combo bubbles")
+for i = 1, 5 do
+    local b = bubbles.bubbles[i]
+    assert_eq(b._min, i - 1, "Each bubble fills over its own point")
+    assert_eq(b._max, i, "Each bubble fills over its own point")
+    assert_eq(b._value, secret, "Secret combo points must go to each bubble as they are")
+end
+_G.UnitPowerType = function() return 0 end
+ok, err = pcall(eventFrame._scripts.OnEvent, eventFrame, "UPDATE_SHAPESHIFT_FORM")
+assert_true(ok, "Leaving cat form must not raise Lua errors: " .. tostring(err))
+assert_true(not bubbles:IsShown(), "Combo bubbles must hide out of cat form")
 _G.UnitClass, _G.UnitPowerType, _G.UnitPower, _G.UnitPowerMax = nil, nil, nil, nil
 
 _G.issecretvalue, _G.C_ActionBar = nil, nil
