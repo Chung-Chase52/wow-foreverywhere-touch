@@ -280,6 +280,7 @@ _G.MainMenuBarRightEndCap = MakeFrame("Frame", "MainMenuBarRightEndCap", _G.UIPa
 
 -- Polestar mock
 _G.PolestarGuideFrame = MakeFrame("Frame", "PolestarGuideFrame", _G.UIParent)
+_G.PolestarNavArrow = MakeFrame("Frame", "PolestarNavArrow", _G.UIParent)
 _G.Polestar = {
     Nav = {
         API = {
@@ -366,6 +367,13 @@ assert_eq(GenshinTouchBarDB.polestarScale, 1.10, "An old smaller landscape guide
 assert_eq(GenshinTouchBarDB.polestarScaleRaised, true, "The guide size is raised only once")
 assert_eq(_G.PolestarGuideFrame._scale, 1.10, "The guide window must be drawn at the raised size")
 assert_eq(polestarSettings["ui.width"], 360, "Landscape must widen Polestar's window so its lines aren't cut short")
+-- The guide arrow sits a little above the character at the screen's middle, saved where Polestar re-applies it
+assert_eq(_G.PolestarNavArrow._point, "CENTER", "Landscape guide arrow must be anchored at the screen's middle")
+assert_eq(_G.PolestarNavArrow._relPoint, "CENTER", "Landscape guide arrow must be anchored to the screen's middle")
+assert_eq(_G.PolestarNavArrow._y, 150, "Landscape guide arrow must sit a little above the character")
+assert_eq(polestarSettings["nav.arrowPos"].point, "CENTER", "The arrow's spot must be saved in Polestar so its settings refresh keeps it")
+assert_eq(polestarSettings["nav.arrowPos"].y, 150, "Polestar must keep the landscape arrow above the character")
+assert_eq(_G.PolestarNavArrow._scale, 1, "Landscape guide arrow must use Polestar's own size")
 
 -- 2) Open config window and click '+' on mainSize and extraSlots (must NOT reload or call SetCVar!)
 cvarCalls = {}
@@ -564,6 +572,10 @@ end
 local savedLandscapeMain = GenshinTouchBarDB.mainSize
 eventFrame._scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
 assert_eq(polestarSettings["ui.width"], 260, "Portrait must keep Polestar's window narrow")
+assert_eq(_G.PolestarNavArrow._point, "CENTER", "Portrait guide arrow must not be pushed to the top edge")
+assert_eq(_G.PolestarNavArrow._y, 200, "Portrait guide arrow must sit a little above the character")
+assert_eq(polestarSettings["nav.arrowPos"].y, 200, "Polestar must keep the portrait arrow above the character")
+assert_eq(_G.PolestarNavArrow._scale, 0.74, "Portrait guide arrow stays smaller")
 for _, b in ipairs(sideBarButtons) do
     assert_eq(b._mouse, false, "Portrait mode must disable mouse on faded side action bar buttons (" .. b._name .. ")")
 end
@@ -644,6 +656,8 @@ assert_eq(_G.TargetFrame._point, "LEFT", "Landscape target frame must start righ
 assert_true(_G.TargetFrame._x > 1920, "Landscape target frame must be right of the middle")
 assert_eq(_G.PlayerFrame._scale, 1.0, "Landscape player frame must be bigger than portrait's 0.78")
 assert_eq(polestarSettings["ui.width"], 360, "Back in landscape Polestar's window must be wide again")
+assert_eq(_G.PolestarNavArrow._y, 150, "Back in landscape the guide arrow must return above the character")
+assert_eq(_G.PolestarNavArrow._scale, 1, "Portrait's smaller arrow must not carry into landscape")
 
 -- 11) Runtime rotation: CTRL-NUMPADDIVIDE flips the game window between landscape and portrait
 local overrideClicks = {}

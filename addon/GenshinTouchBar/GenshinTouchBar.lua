@@ -1334,9 +1334,36 @@ local function PlaceLandscapeUnitFrames()
     end
 end
 
+-- Polestar's guide arrow a little above the character at the screen's middle, in both orientations.
+-- Polestar re-applies its saved spot (nav.arrowPos) and scale (nav.arrowScale) on every settings
+-- change, so the spot is written there too; portrait's smaller arrow must not carry into landscape.
+local NAV_ARROW_Y = { landscape = 150, portrait = 200 }
+local function PlaceNavArrow()
+    if InCombatLockdown() then return end
+    local navArrow = _G["PolestarNavArrow"]
+    if not (navArrow and navArrow.ClearAllPoints) then return end
+    local portrait = IsPortraitMode()
+    local y = portrait and NAV_ARROW_Y.portrait or NAV_ARROW_Y.landscape
+    local scale = 0.74
+    local P = _G["Polestar"]
+    if type(P) == "table" and type(P.Get) == "function" and type(P.Set) == "function" then
+        local pos = P.Get("nav.arrowPos")
+        if type(pos) ~= "table" or pos.point ~= "CENTER" or pos.relPoint ~= "CENTER" or pos.x ~= 0 or pos.y ~= y then
+            pcall(P.Set, "nav.arrowPos", { point = "CENTER", relPoint = "CENTER", x = 0, y = y })
+        end
+        if not portrait then scale = tonumber(P.Get("nav.arrowScale")) or 1 end
+    elseif not portrait then
+        scale = 1
+    end
+    if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, scale) end
+    pcall(navArrow.ClearAllPoints, navArrow)
+    pcall(navArrow.SetPoint, navArrow, "CENTER", UIParent, "CENTER", 0, y)
+end
+
 local function ApplyPortraitHudLayout()
     if not IsPortraitMode() then
         pcall(PlaceLandscapeUnitFrames)
+        pcall(PlaceNavArrow)
         if portraitDockFrame then portraitDockFrame:Hide() end
         -- 가로 모드 복귀 시 OpenMap 원래 크기·위치 복원
         local om = GetOpenMapSettings()
@@ -1380,13 +1407,7 @@ local function ApplyPortraitHudLayout()
         hooksecurefunc("BuffFrame_UpdateAllBuffAnchors", PositionPortraitBuffs)
     end
 
-    local navArrow = _G["PolestarNavArrow"]
-    if navArrow and navArrow.ClearAllPoints then
-        if navArrow.SetScale then pcall(navArrow.SetScale, navArrow, 0.74) end
-        pcall(navArrow.ClearAllPoints, navArrow)
-        -- 기존 추가 경험치 자리(상단 중앙 살짝 아래)로 길안내 화살표 이동
-        pcall(navArrow.SetPoint, navArrow, "TOP", UIParent, "TOP", 0, -145)
-    end
+    pcall(PlaceNavArrow)
 
     -- 플레이어·대상 스테이터스바를 캐릭터 양옆 중앙 높이로 이동
     local playerFrame = _G["PlayerFrame"]
