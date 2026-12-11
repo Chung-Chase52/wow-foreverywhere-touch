@@ -44,6 +44,7 @@ local PORTRAIT_KEY_MAP = {
     positions = "portraitPositions",
     mobileUiScale = "portraitMobileUiScale",
     pcUiScale = "portraitPcUiScale",
+    comboBubblePos = "portraitComboBubblePos",
 }
 
 local function ModeKey(key)
@@ -799,19 +800,31 @@ end
 
 -- 표범 폼 콤보 포인트(버블)를 캐릭터와 길안내 화살표(가로 y=150, 세로 y=200) 사이에 크게 띄운다.
 -- 콤보 포인트는 보스전 등에서 비밀 값이라 비교할 수 없어, 버블마다 (i-1 ~ i) 범위의 StatusBar에 값을 그대로 넘겨 채운다.
+-- 위치 수정 모드에서는 표범 폼이 아니어도 보이고 끌어서 옮길 수 있다. 위치는 가로/세로 따로 화면 중앙 기준으로 저장한다.
 local COMBO_BUBBLE_Y = { landscape = 85, portrait = 115 }
 local COMBO_BUBBLE_COUNT = 5
 local COMBO_BUBBLE_SIZE = 30
 local COMBO_BUBBLE_GAP = 8
 local comboBubbleFrame = nil
-local comboBubbleY = nil
+local comboBubbleAnchor = nil
+
+local function ComboBubbleOffset()
+    local pos = db and db[ModeKey("comboBubblePos")]
+    if type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number" then
+        return pos.x, pos.y
+    end
+    return 0, IsPortraitMode() and COMBO_BUBBLE_Y.portrait or COMBO_BUBBLE_Y.landscape
+end
 
 UpdateComboBubbles = function()
     if not UnitClass or not UnitPower or not UnitPowerType then return end
     local _, classToken = UnitClass("player")
     local inCatForm = classToken == "DRUID" and UnitPowerType("player") == 3
-    if not inCatForm then
-        if comboBubbleFrame then comboBubbleFrame:Hide() end
+    if not inCatForm and not unlocked then
+        if comboBubbleFrame then
+            comboBubbleFrame.dragOverlay:Hide()
+            comboBubbleFrame:Hide()
+        end
         return
     end
     if not comboBubbleFrame then
@@ -819,7 +832,41 @@ UpdateComboBubbles = function()
         f:SetSize(COMBO_BUBBLE_COUNT * COMBO_BUBBLE_SIZE + (COMBO_BUBBLE_COUNT - 1) * COMBO_BUBBLE_GAP, COMBO_BUBBLE_SIZE)
         f:SetFrameStrata("MEDIUM")
         f:EnableMouse(false)
+        f:SetMovable(true)
+        f:SetClampedToScreen(true)
         f.bubbles = {}
+
+        -- 위치 수정 모드 전용 드래그 손잡이 (고정 모드에서는 숨겨져 터치를 막지 않음)
+        local ov = CreateFrame("Frame", "GenshinComboBubblesDragOverlay", f)
+        ov:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 22)
+        ov:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 6, -6)
+        ov:SetFrameStrata("HIGH")
+        ov:EnableMouse(true)
+        ov:RegisterForDrag("LeftButton")
+        local ovBg = ov:CreateTexture(nil, "BACKGROUND")
+        ovBg:SetAllPoints(ov)
+        ovBg:SetColorTexture(0.95, 0.62, 0.05, 0.35)
+        local ovLbl = ov:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        ovLbl:SetPoint("TOP", ov, "TOP", 0, -3)
+        ovLbl:SetText("콤보 버블")
+        ov:SetScript("OnDragStart", function()
+            if unlocked then f:StartMoving() end
+        end)
+        ov:SetScript("OnDragStop", function()
+            f:StopMovingOrSizing()
+            local cx, cy = f:GetCenter()
+            local ux, uy = UIParent:GetCenter()
+            if cx and cy and ux and uy and db then
+                db[ModeKey("comboBubblePos")] = {
+                    x = math.floor(cx - ux + 0.5),
+                    y = math.floor(cy - uy + 0.5),
+                }
+            end
+            comboBubbleAnchor = nil
+            UpdateComboBubbles()
+        end)
+        ov:Hide()
+        f.dragOverlay = ov
         for i = 1, COMBO_BUBBLE_COUNT do
             local bar = CreateFrame("StatusBar", nil, f)
             bar:SetSize(COMBO_BUBBLE_SIZE, COMBO_BUBBLE_SIZE)
@@ -850,12 +897,14 @@ UpdateComboBubbles = function()
         comboBubbleFrame = f
     end
 
-    local y = IsPortraitMode() and COMBO_BUBBLE_Y.portrait or COMBO_BUBBLE_Y.landscape
-    if comboBubbleY ~= y then
+    local x, y = ComboBubbleOffset()
+    local anchor = x .. "," .. y
+    if comboBubbleAnchor ~= anchor then
         comboBubbleFrame:ClearAllPoints()
-        comboBubbleFrame:SetPoint("CENTER", UIParent, "CENTER", 0, y)
-        comboBubbleY = y
+        comboBubbleFrame:SetPoint("CENTER", UIParent, "CENTER", x, y)
+        comboBubbleAnchor = anchor
     end
+    if unlocked then comboBubbleFrame.dragOverlay:Show() else comboBubbleFrame.dragOverlay:Hide() end
 
     -- Combo points can be a secret value: hand it to every bar as it is, never compare it
     local points = UnitPower("player", 4) or 0
@@ -2589,6 +2638,7 @@ local function ToggleConfigFrame()
             else
                 db.positions = DefaultButtonPositions()
             end
+            db[ModeKey("comboBubblePos")] = nil
             SetUnlocked(false)
             ApplyLayoutAndBindings()
             RefreshLabels()
@@ -3123,6 +3173,7 @@ SlashCmdList["GENSHINTOUCHBAR"] = function(msg)
         for k, v in pairs(DEFAULTS) do db[k] = v end
         db.positions = DefaultButtonPositions()
         db.portraitPositions = DefaultPortraitButtonPositions()
+        db.comboBubblePos, db.portraitComboBubblePos = nil, nil
         SetUnlocked(false)
         ApplyLayoutAndBindings()
         print("|cff38bdf8[GenshinTouchBar]|r 기본값으로 초기화되었습니다.")

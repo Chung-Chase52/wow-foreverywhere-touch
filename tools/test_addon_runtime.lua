@@ -807,6 +807,27 @@ _G.UnitPowerType = function() return 0 end
 ok, err = pcall(eventFrame._scripts.OnEvent, eventFrame, "UPDATE_SHAPESHIFT_FORM")
 assert_true(ok, "Leaving cat form must not raise Lua errors: " .. tostring(err))
 assert_true(not bubbles:IsShown(), "Combo bubbles must hide out of cat form")
+
+-- In the position edit mode the bubbles show even out of cat form and can be dragged; the spot is saved per screen mode
+_G.SlashCmdList["GENSHINTOUCHBAR"]("unlock")
+local bubbleHandle = _G.GenshinComboBubblesDragOverlay
+assert_true(bubbles:IsShown(), "Combo bubbles must show in the position edit mode to be moved")
+assert_true(bubbleHandle:IsShown(), "The bubbles' drag handle must show in the position edit mode")
+local ux, uy = _G.UIParent:GetCenter()
+bubbles._x, bubbles._y = ux + 40, uy + 30
+bubbleHandle._scripts.OnDragStart(bubbleHandle)
+bubbleHandle._scripts.OnDragStop(bubbleHandle)
+assert_eq(GenshinTouchBarDB.comboBubblePos.x, 40, "The dragged bubbles' spot must be saved from the screen's middle")
+assert_eq(GenshinTouchBarDB.comboBubblePos.y, 30, "The dragged bubbles' spot must be saved from the screen's middle")
+assert_eq(GenshinTouchBarDB.portraitComboBubblePos, nil, "A landscape drag must not move the portrait bubbles")
+assert_eq(bubbles._y, 30, "The bubbles must be anchored at the saved spot")
+_G.SlashCmdList["GENSHINTOUCHBAR"]("lock")
+assert_true(not bubbles:IsShown(), "Out of cat form the bubbles must hide again once locked")
+assert_true(not bubbleHandle:IsShown(), "The drag handle must hide once locked so it doesn't catch touches")
+_G.UnitPowerType = function() return 3 end
+pcall(eventFrame._scripts.OnEvent, eventFrame, "UPDATE_SHAPESHIFT_FORM")
+assert_true(bubbles:IsShown(), "Cat form must show the bubbles again")
+assert_eq(bubbles._y, 30, "Cat form must keep the bubbles at the saved spot")
 _G.UnitClass, _G.UnitPowerType, _G.UnitPower, _G.UnitPowerMax = nil, nil, nil, nil
 
 _G.issecretvalue, _G.C_ActionBar = nil, nil
