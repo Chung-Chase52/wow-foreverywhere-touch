@@ -3178,6 +3178,12 @@ private fun EditModeToolbar(
 }
 
 private fun showInputControls(profile: ControlsProfile, winHandler: WinHandler, container: Container) {
+    if (app.gamenative.wow.touch.GenshinTouchOverlayState.isActive) {
+        PluviaApp.inputControlsView?.setShowTouchscreenControls(false)
+        PluviaApp.inputControlsView?.visibility = View.GONE
+        winHandler.refreshControllerMappings()
+        return
+    }
     profile.setVirtualGamepad(true)
     PluviaApp.radialMenuCoordinator?.setProfile(profile)
 

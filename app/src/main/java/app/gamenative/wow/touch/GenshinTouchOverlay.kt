@@ -174,6 +174,14 @@ fun GenshinTouchOverlay(
                 if (pad != physicalGamepadConnected) {
                     physicalGamepadConnected = pad
                     gamepadModeOverride = null
+                    if (!pad) {
+                        showGamepadMapper = false
+                    }
+                    // 패드 분리 시 Winlator 기본 가상 패드 오버레이가 다시 뜨지 않도록 즉시 숨김
+                    if (config.enabled) {
+                        PluviaApp.inputControlsView?.setShowTouchscreenControls(false)
+                        PluviaApp.inputControlsView?.visibility = View.GONE
+                    }
                 }
             }
             override fun onInputDeviceAdded(deviceId: Int) = refresh()
@@ -203,6 +211,18 @@ fun GenshinTouchOverlay(
             controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
         } else {
             controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_SUBTRACT)
+        }
+    }
+
+    // 패드 연결/분리 직후 Winlator 핫플러그가 가상 패드를 다시 띄워도 즉시 숨김 유지
+    LaunchedEffect(physicalGamepadConnected, config.enabled) {
+        if (!config.enabled) return@LaunchedEffect
+        for (waitMs in listOf(0L, 250L, 800L)) {
+            if (waitMs > 0L) kotlinx.coroutines.delay(waitMs)
+            PluviaApp.inputControlsView?.let { ic ->
+                ic.setShowTouchscreenControls(false)
+                if (ic.visibility != View.GONE) ic.visibility = View.GONE
+            }
         }
     }
 
@@ -783,6 +803,16 @@ fun GenshinTouchOverlay(
                                         },
                                     )
                                 }
+                                if (physicalGamepadConnected) {
+                                    OverlayChip(
+                                        text = "패드 모드",
+                                        active = false,
+                                        onClick = {
+                                            gamepadModeOverride = true
+                                            portraitControlsExpanded = false
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -840,6 +870,16 @@ fun GenshinTouchOverlay(
                         )
 
                         if (config.enabled) {
+                            if (physicalGamepadConnected) {
+                                OverlayChip(
+                                    text = "패드 모드",
+                                    active = false,
+                                    onClick = {
+                                        gamepadModeOverride = true
+                                        menuExpanded = false
+                                    },
+                                )
+                            }
                             OverlayChip(
                                 text = stringResource(R.string.genshin_touch_addon_settings),
                                 active = false,
