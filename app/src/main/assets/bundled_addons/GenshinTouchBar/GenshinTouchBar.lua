@@ -112,6 +112,7 @@ local function DefaultButtonPositions()
 end
 
 local MAX_SLOTS = 12
+local PAD_MAX_SLOTS = 12
 
 local SLOTS = {
     { index = 1,  key = "F7",             label = "1",  isMain = true  },
@@ -128,9 +129,26 @@ local SLOTS = {
     { index = 12, key = "NUMPADMULTIPLY", label = "12", isMain = false, isExtra = true },
 }
 
+-- 물리 게임패드 전용 숨겨진 슬롯 P1~P12 (터치 부채꼴과 완전 독립, SHIFT-F1~SHIFT-F12)
+local PAD_SLOTS = {
+    { index = 1,  key = "SHIFT-F1",  label = "P1"  },
+    { index = 2,  key = "SHIFT-F2",  label = "P2"  },
+    { index = 3,  key = "SHIFT-F3",  label = "P3"  },
+    { index = 4,  key = "SHIFT-F4",  label = "P4"  },
+    { index = 5,  key = "SHIFT-F5",  label = "P5"  },
+    { index = 6,  key = "SHIFT-F6",  label = "P6"  },
+    { index = 7,  key = "SHIFT-F7",  label = "P7"  },
+    { index = 8,  key = "SHIFT-F8",  label = "P8"  },
+    { index = 9,  key = "SHIFT-F9",  label = "P9"  },
+    { index = 10, key = "SHIFT-F10", label = "P10" },
+    { index = 11, key = "SHIFT-F11", label = "P11" },
+    { index = 12, key = "SHIFT-F12", label = "P12" },
+}
+
 local db
 local charDb
 local buttons = {}
+local padButtons = {}
 -- One-button slot 1: a secure state driver turns its key into the interact key next to something to interact with
 local interactSwitch
 local UpdateInteractSwitch
@@ -261,6 +279,9 @@ local function ApplyDefaults()
     if type(GenshinTouchBarCharDB.portraitCustomSlots) ~= "table" then
         GenshinTouchBarCharDB.portraitCustomSlots = {}
     end
+    if type(GenshinTouchBarCharDB.padSlots) ~= "table" then
+        GenshinTouchBarCharDB.padSlots = {}
+    end
     charDb = GenshinTouchBarCharDB
 end
 
@@ -277,6 +298,59 @@ local function SetCustomEntry(form, index, entry)
         charDb.customSlots[form] = {}
     end
     charDb.customSlots[form][index] = entry
+end
+
+local function GetPadEntry(form, index)
+    if not charDb or not charDb.padSlots then return nil end
+    local ft = charDb.padSlots[form]
+    if type(ft) ~= "table" then return nil end
+    return ft[index]
+end
+
+local function SetPadEntry(form, index, entry)
+    if not charDb then return end
+    if type(charDb.padSlots) ~= "table" then
+        charDb.padSlots = {}
+    end
+    if type(charDb.padSlots[form]) ~= "table" then
+        charDb.padSlots[form] = {}
+    end
+    charDb.padSlots[form][index] = entry
+end
+
+-- 패드 전용 숨겨진 슬롯(P1~P12, SHIFT-F1~SHIFT-F12) 폼별 매크로 컴파일
+local function RebuildPadButtonSecureAction(btn)
+    if not btn then return end
+    if InCombatLockdown() then
+        pendingLayout = true
+        return
+    end
+    local idx = btn.baseIndex
+    local lines = {}
+    for form = 0, 6 do
+        local entry = GetPadEntry(form, idx)
+        if entry and entry.kind and entry.value then
+            local cond = "[stance:" .. form .. "]"
+            if entry.kind == "spell" then
+                table.insert(lines, "/cast " .. cond .. " " .. entry.value)
+            elseif entry.kind == "item" then
+                table.insert(lines, "/use " .. cond .. " " .. entry.value)
+            elseif entry.kind == "click" then
+                table.insert(lines, "/cancelqueuedspell " .. cond)
+                table.insert(lines, "/startattack " .. cond)
+                table.insert(lines, "/click " .. cond .. " " .. entry.value .. " LeftButton 0")
+            end
+        end
+    end
+    if #lines == 0 then
+        btn:SetAttribute("type", nil)
+        btn:SetAttribute("clickbutton", nil)
+        btn:SetAttribute("macrotext", nil)
+    else
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("clickbutton", nil)
+        btn:SetAttribute("macrotext", table.concat(lines, "\n"))
+    end
 end
 
 -- 모바일 전용 독립 스킬(폼별) + 미등록 폼은 ActionButton1~6 자동 폴백 매크로 컴파일
@@ -1784,6 +1858,14 @@ local function ApplyLayoutAndBindings()
         end
     end
 
+    for i, spec in ipairs(PAD_SLOTS) do
+        local pbtn = padButtons[i]
+        if pbtn then
+            RebuildPadButtonSecureAction(pbtn)
+            SetOverrideBindingClick(bindingOwner, true, spec.key, pbtn:GetName(), "LeftButton")
+        end
+    end
+
     SetOverrideBinding(bindingOwner, false, "F", "INTERACTTARGET")
     SetOverrideBinding(bindingOwner, false, "F6", "TOGGLEAUTORUN")
     if configToggleBtn then
@@ -1880,8 +1962,8 @@ local function CollectKnownActiveSpells()
     return list
 end
 
--- 드래그 없이 탭 2번(슬롯 선택 -> 스킬 탭)으로 모바일 전용 스킬을 등록하는 인게임 피커
-local function OpenSkillPicker()
+-- 드래그 없이 탭 2번(슬롯 선택 -> 스킬 탭)으로 모바일/패드 전용 스킬을 등록하는 인게임 피커
+local function OpenSkillPicker(initialMode)
     if InCombatLockdown() then
         print("|cff38bdf8[GenshinTouchBar]|r 전투 중에는 스킬 변경창을 열 수 없습니다.")
         return
@@ -1893,7 +1975,7 @@ local function OpenSkillPicker()
 
     if not pickerFrame then
         local pf = CreateFrame("Frame", "GenshinTouchBarPickerFrame", UIParent, "BackdropTemplate")
-        pf:SetSize(440, 366)
+        pf:SetSize(440, 404)
         pf:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
         pf:SetFrameStrata("DIALOG")
         pf:SetMovable(true)
@@ -1915,6 +1997,7 @@ local function OpenSkillPicker()
         end
 
         pf.selectedSlot = 1
+        pf.mode = "radial"
 
         local title = pf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -12)
@@ -1924,14 +2007,35 @@ local function OpenSkillPicker()
         hint:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -15)
         hint:SetText("슬롯 선택 → 아래 스킬 탭")
 
-        -- 상단 1~12번 슬롯 선택 버튼 (1~6: 1줄, 7~12: 2줄 - 추가 칸 활성화 시 표시)
+        -- 모드 전환 탭: 터치 부채꼴 (1~12) vs 패드 전용 숨김 슬롯 (P1~P12)
+        local radialTabBtn = CreateFrame("Button", "GenshinTouchBarPickerRadialTab", pf, "UIPanelButtonTemplate")
+        radialTabBtn:SetSize(198, 24)
+        radialTabBtn:SetPoint("TOPLEFT", pf, "TOPLEFT", 18, -36)
+        radialTabBtn:SetScript("OnClick", function()
+            pf.mode = "radial"
+            pf.selectedSlot = 1
+            pf:RefreshSlots()
+        end)
+        pf.radialTabBtn = radialTabBtn
+
+        local padTabBtn = CreateFrame("Button", "GenshinTouchBarPickerPadTab", pf, "UIPanelButtonTemplate")
+        padTabBtn:SetSize(198, 24)
+        padTabBtn:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -36)
+        padTabBtn:SetScript("OnClick", function()
+            pf.mode = "pad"
+            pf.selectedSlot = 1
+            pf:RefreshSlots()
+        end)
+        pf.padTabBtn = padTabBtn
+
+        -- 상단 1~12번 슬롯 선택 버튼 (1~6: 1줄, 7~12: 2줄 - 추가 칸 또는 패드 모드에서 표시)
         pf.slotBtns = {}
         for i = 1, MAX_SLOTS do
             local sb = CreateFrame("Button", nil, pf)
             sb:SetSize(46, 46)
             local row = math.floor((i - 1) / 6)
             local col = (i - 1) % 6
-            sb:SetPoint("TOPLEFT", pf, "TOPLEFT", 18 + col * 56, -38 - row * 52)
+            sb:SetPoint("TOPLEFT", pf, "TOPLEFT", 18 + col * 56, -68 - row * 52)
 
             local bg = sb:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints(sb)
@@ -1952,6 +2056,7 @@ local function OpenSkillPicker()
             local num = sb:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
             num:SetPoint("TOPLEFT", sb, "TOPLEFT", 4, -3)
             num:SetText(tostring(i))
+            sb.num = num
 
             sb:SetScript("OnClick", function()
                 pf.selectedSlot = i
@@ -1960,24 +2065,29 @@ local function OpenSkillPicker()
             pf.slotBtns[i] = sb
         end
 
-        -- 현재 선택 슬롯을 기본 상태(1~6: PC연동 / 7~12: 비움)로 되돌리는 버튼
+        -- 현재 선택 슬롯을 기본 상태(터치 1~6: PC연동 / 터치 7~12·패드 P1~P12: 비움)로 되돌리는 버튼
         local clearSlotBtn = CreateFrame("Button", nil, pf, "UIPanelButtonTemplate")
         clearSlotBtn:SetSize(72, 36)
-        clearSlotBtn:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -43)
+        clearSlotBtn:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -16, -73)
         clearSlotBtn:SetText("비우기")
         clearSlotBtn:SetScript("OnClick", function()
             if InCombatLockdown() then return end
             local form = CurrentFormIndex()
             local idx = pf.selectedSlot
-            SetCustomEntry(form, idx, nil)
-            RebuildButtonSecureAction(buttons[idx])
-            UpdateButtonVisual(buttons[idx])
+            if pf.mode == "pad" then
+                SetPadEntry(form, idx, nil)
+                RebuildPadButtonSecureAction(padButtons[idx])
+            else
+                SetCustomEntry(form, idx, nil)
+                RebuildButtonSecureAction(buttons[idx])
+                UpdateButtonVisual(buttons[idx])
+            end
             pf:RefreshSlots()
         end)
 
         -- 중단 스크롤 스킬 그리드
         local scroll = CreateFrame("ScrollFrame", "GenshinTouchBarPickerScroll", pf, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -94)
+        scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -124)
         scroll:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -34, 48)
         pf.scroll = scroll
 
@@ -2012,19 +2122,31 @@ local function OpenSkillPicker()
 
         function pf:RefreshSlots()
             local form = CurrentFormIndex()
-            local activeCount = ActiveSlotCount()
+            local isPad = (pf.mode == "pad")
+            local activeCount = isPad and PAD_MAX_SLOTS or ActiveSlotCount()
             if pf.selectedSlot > activeCount then pf.selectedSlot = 1 end
-            pf.title:SetText(string.format("스킬 변경 (현재 폼 %d · %d칸)", form, activeCount))
+            if isPad then
+                pf.title:SetText(string.format("패드 전용 스킬 (폼 %d · P1~P12)", form))
+                pf.radialTabBtn:SetText("터치 부채꼴")
+                pf.padTabBtn:SetText("|cffffd100[패드 전용 P1~P12]|r")
+            else
+                pf.title:SetText(string.format("터치 부채꼴 스킬 (폼 %d · %d칸)", form, activeCount))
+                pf.radialTabBtn:SetText("|cffffd100[터치 부채꼴]|r")
+                pf.padTabBtn:SetText("패드 전용 P1~P12")
+            end
             if pf.scroll then
                 pf.scroll:ClearAllPoints()
-                pf.scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, activeCount > 6 and -144 or -94)
+                pf.scroll:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, activeCount > 6 and -174 or -124)
                 pf.scroll:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -34, 48)
             end
             for i = 1, MAX_SLOTS do
                 local sb = pf.slotBtns[i]
                 if i <= activeCount then
                     sb:Show()
-                    local custom = GetCustomEntry(form, i)
+                    if sb.num then
+                        sb.num:SetText(isPad and ("P" .. i) or tostring(i))
+                    end
+                    local custom = isPad and GetPadEntry(form, i) or GetCustomEntry(form, i)
                     local tex = nil
                     if custom and custom.kind == "spell" then
                         local spellRef = custom.spellId or custom.value
@@ -2034,7 +2156,7 @@ local function OpenSkillPicker()
                         tex = GetItemIcon and GetItemIcon(custom.itemId or custom.value)
                     elseif custom and custom.kind == "click" then
                         tex = custom.icon or "Interface\\Icons\\INV_Misc_Gear_01"
-                    elseif i <= 6 then
+                    elseif not isPad and i <= 6 then
                         tex = GetActionTexture(ResolveActionSlot(i))
                     end
                     sb.icon:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -2097,16 +2219,26 @@ local function OpenSkillPicker()
                     if InCombatLockdown() then return end
                     local form = CurrentFormIndex()
                     local slotIdx = pf.selectedSlot
+                    local entry
                     if sp.kind == "click" then
-                        SetCustomEntry(form, slotIdx, { kind = "click", value = sp.target, label = sp.name, icon = sp.texture })
+                        entry = { kind = "click", value = sp.target, label = sp.name, icon = sp.texture }
                     else
-                        SetCustomEntry(form, slotIdx, { kind = "spell", value = sp.name, spellId = sp.spellId })
+                        entry = { kind = "spell", value = sp.name, spellId = sp.spellId }
                     end
-                    RebuildButtonSecureAction(buttons[slotIdx])
-                    UpdateButtonVisual(buttons[slotIdx])
-                    -- 다음 슬롯으로 자동 이동해 연속 세팅이 편하도록 처리
-                    if pf.selectedSlot < ActiveSlotCount() then
-                        pf.selectedSlot = pf.selectedSlot + 1
+                    if pf.mode == "pad" then
+                        SetPadEntry(form, slotIdx, entry)
+                        RebuildPadButtonSecureAction(padButtons[slotIdx])
+                        if pf.selectedSlot < PAD_MAX_SLOTS then
+                            pf.selectedSlot = pf.selectedSlot + 1
+                        end
+                    else
+                        SetCustomEntry(form, slotIdx, entry)
+                        RebuildButtonSecureAction(buttons[slotIdx])
+                        UpdateButtonVisual(buttons[slotIdx])
+                        -- 다음 슬롯으로 자동 이동해 연속 세팅이 편하도록 처리
+                        if pf.selectedSlot < ActiveSlotCount() then
+                            pf.selectedSlot = pf.selectedSlot + 1
+                        end
                     end
                     pf:RefreshSlots()
                 end)
@@ -2122,6 +2254,10 @@ local function OpenSkillPicker()
         pickerFrame = pf
     end
 
+    if initialMode == "pad" or initialMode == "radial" then
+        pickerFrame.mode = initialMode
+        pickerFrame.selectedSlot = 1
+    end
     pickerFrame:RefreshSlots()
     pickerFrame:RefreshSpellGrid()
     pickerFrame:Show()
@@ -2593,12 +2729,12 @@ local function ToggleConfigFrame()
         end)
         f.lockBtn = lockBtn
 
-        -- 드래그 없이 탭 2번으로 모바일 전용 스킬 고르는 피커 열기
+        -- 드래그 없이 탭 2번으로 모바일/패드 전용 스킬 고르는 피커 열기
         local skillPickerBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         skillPickerBtn:SetSize(244, 30)
         skillPickerBtn:SetPoint("TOP", f, "TOP", 0, -290)
-        skillPickerBtn:SetText("스킬 변경 (현재 폼 전용)")
-        skillPickerBtn:SetScript("OnClick", OpenSkillPicker)
+        skillPickerBtn:SetText("스킬 변경 (터치 / 패드 전용)")
+        skillPickerBtn:SetScript("OnClick", function() OpenSkillPicker("radial") end)
 
         -- 모바일 전용 직관적 원버튼 컨트롤 팝업 열기 (거대한 PC /snh 창 대신)
         local snhBtn = CreateFrame("Button", "GenshinTouchBarOpenSnhBtn", f, "UIPanelButtonTemplate")
@@ -2851,6 +2987,16 @@ local function CreateRadialButtons()
 
         dragOverlays[i] = ov
         buttons[i] = btn
+    end
+
+    -- 패드 전용 숨겨진 보안 버튼 P1~P12 (화면에는 보이지 않고 SHIFT-F1~SHIFT-F12로만 발동)
+    for i, spec in ipairs(PAD_SLOTS) do
+        local pbtn = CreateFrame("Button", "GenshinTouchBarPadBtn" .. i, UIParent, "SecureActionButtonTemplate")
+        pbtn.baseIndex = spec.index
+        pbtn:SetSize(1, 1)
+        pbtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+        pbtn:RegisterForClicks("AnyDown", "AnyUp")
+        padButtons[i] = pbtn
     end
 
     -- 상단 Android '스킬 설정' 칩(INSERT 키)으로만 여는 숨겨진 설정 트리거 버튼 (우측 하단 배지 제거)
@@ -3148,6 +3294,8 @@ SlashCmdList["GENSHINTOUCHBAR"] = function(msg)
 
     if cmd == "" or cmd == "config" then
         ToggleConfigFrame()
+    elseif cmd == "pad" then
+        OpenSkillPicker("pad")
     elseif cmd == "unlock" then
         SetUnlocked(true)
     elseif cmd == "lock" then

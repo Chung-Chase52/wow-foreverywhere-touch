@@ -30,8 +30,21 @@ enum class GamepadAction(
     val displayName: String,
     val shortLabel: String,
     val keycode: XKeycode? = null,
+    val shift: Boolean = false,
 ) {
     PASSTHROUGH("기본 패드 동작", "기본"),
+    PAD_1("패드 전용 1번 (P1)", "P1", XKeycode.KEY_F1, shift = true),
+    PAD_2("패드 전용 2번 (P2)", "P2", XKeycode.KEY_F2, shift = true),
+    PAD_3("패드 전용 3번 (P3)", "P3", XKeycode.KEY_F3, shift = true),
+    PAD_4("패드 전용 4번 (P4)", "P4", XKeycode.KEY_F4, shift = true),
+    PAD_5("패드 전용 5번 (P5)", "P5", XKeycode.KEY_F5, shift = true),
+    PAD_6("패드 전용 6번 (P6)", "P6", XKeycode.KEY_F6, shift = true),
+    PAD_7("패드 전용 7번 (P7)", "P7", XKeycode.KEY_F7, shift = true),
+    PAD_8("패드 전용 8번 (P8)", "P8", XKeycode.KEY_F8, shift = true),
+    PAD_9("패드 전용 9번 (P9)", "P9", XKeycode.KEY_F9, shift = true),
+    PAD_10("패드 전용 10번 (P10)", "P10", XKeycode.KEY_F10, shift = true),
+    PAD_11("패드 전용 11번 (P11)", "P11", XKeycode.KEY_F11, shift = true),
+    PAD_12("패드 전용 12번 (P12)", "P12", XKeycode.KEY_F12, shift = true),
     SKILL_1("부채꼴 1번 (원버튼)", "1번", XKeycode.KEY_F7),
     SKILL_2("부채꼴 2번", "2번", XKeycode.KEY_F8),
     SKILL_3("부채꼴 3번", "3번", XKeycode.KEY_F9),
@@ -221,7 +234,17 @@ object GamepadButtonMapper {
         val xs = xServer ?: return
         val kc = action.keycode
         if (kc != null) {
-            if (pressed) xs.injectKeyPress(kc) else xs.injectKeyRelease(kc)
+            if (action.shift) {
+                if (pressed) {
+                    xs.injectKeyPress(XKeycode.KEY_SHIFT_L)
+                    xs.injectKeyPress(kc)
+                } else {
+                    xs.injectKeyRelease(kc)
+                    xs.injectKeyRelease(XKeycode.KEY_SHIFT_L)
+                }
+            } else {
+                if (pressed) xs.injectKeyPress(kc) else xs.injectKeyRelease(kc)
+            }
             return
         }
         when (action) {

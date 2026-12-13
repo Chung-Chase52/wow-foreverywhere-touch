@@ -833,4 +833,46 @@ _G.UnitClass, _G.UnitPowerType, _G.UnitPower, _G.UnitPowerMax = nil, nil, nil, n
 _G.issecretvalue, _G.C_ActionBar = nil, nil
 btn2.cooldown.SetCooldownFromDurationObject = nil
 
-print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (28/28).")
+-- 15) Dedicated hidden gamepad-only skill slots P1~P12 (SHIFT-F1..SHIFT-F12), independent of radial slots
+for i = 1, 12 do
+    local pbtn = _G["GenshinTouchBarPadBtn" .. i]
+    assert_true(pbtn ~= nil, "Pad button P" .. i .. " must exist")
+    assert_true(pbtn._template:find("SecureActionButtonTemplate") ~= nil, "Pad button P" .. i .. " must be SecureActionButtonTemplate")
+    assert_eq(overrideClicks["SHIFT-F" .. i], "GenshinTouchBarPadBtn" .. i, "SHIFT-F" .. i .. " must bind to GenshinTouchBarPadBtn" .. i)
+end
+
+local radialMacroBefore = _G.GenshinTouchBarBtn1:GetAttribute("macrotext")
+currentForm = 3
+_G.C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = 1 } end,
+    GetSpellBookItemInfo = function() return { itemType = 1, isPassive = false, name = "칼날 발톱", spellID = 1082 } end,
+    GetSpellBookItemTexture = function() return "Interface\\Icons\\Ability_Druid_Disembowel" end,
+}
+_G.SlashCmdList["GENSHINTOUCHBAR"]("pad")
+local pf = _G.GenshinTouchBarPickerFrame
+assert_true(pf and pf:IsShown(), "/gtb pad must open the skill picker")
+assert_eq(pf.mode, "pad", "Picker must open in pad mode")
+assert_eq(pf.slotBtns[1].num:GetText(), "P1", "Pad mode slot 1 label must be P1")
+assert_eq(pf.slotBtns[12].num:GetText(), "P12", "Pad mode slot 12 label must be P12")
+assert_true(pf.slotBtns[12]:IsShown(), "All 12 pad slots must be visible regardless of radial extraSlots")
+
+-- Click entry 1 (원버튼1) -> assigns to P1 and auto-advances to P2
+pf.spellBtns[1]:Click()
+local pad1Macro = _G.GenshinTouchBarPadBtn1:GetAttribute("macrotext") or ""
+assert_true(pad1Macro:find("/click %[stance:3%] HitButton LeftButton 0") ~= nil, "P1 macro must bind HitButton: " .. pad1Macro)
+assert_eq(pf.selectedSlot, 2, "Selecting a skill in pad mode must advance to P2")
+
+-- Click entry 5 (first spellbook spell after 4 one-buttons) -> assigns to P2
+pf.spellBtns[5]:Click()
+local pad2Macro = _G.GenshinTouchBarPadBtn2:GetAttribute("macrotext") or ""
+assert_true(pad2Macro:find("/cast %[stance:3%] 칼날 발톱") ~= nil, "P2 macro must cast 칼날 발톱: " .. pad2Macro)
+assert_eq(_G.GenshinTouchBarBtn1:GetAttribute("macrotext"), radialMacroBefore, "Assigning pad slots must not alter radial slot 1")
+
+-- Switch back to radial tab
+_G.GenshinTouchBarPickerRadialTab:Click()
+assert_eq(pf.mode, "radial", "Clicking radial tab must switch picker back to radial mode")
+assert_eq(pf.slotBtns[1].num:GetText(), "1", "Radial mode slot 1 label must be 1")
+_G.C_SpellBook = nil
+
+print("ALL MOCK WOW LUA RUNTIME TESTS PASSED (29/29).")

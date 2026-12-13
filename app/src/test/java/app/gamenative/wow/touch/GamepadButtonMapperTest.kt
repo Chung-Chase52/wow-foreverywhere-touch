@@ -33,6 +33,17 @@ class GamepadButtonMapperTest {
     }
 
     @Test
+    fun padOnlySkillActionsUseShiftF1ThroughF12() {
+        assertEquals(XKeycode.KEY_F1, GamepadAction.PAD_1.keycode)
+        assertEquals(true, GamepadAction.PAD_1.shift)
+        assertEquals(XKeycode.KEY_F6, GamepadAction.PAD_6.keycode)
+        assertEquals(true, GamepadAction.PAD_6.shift)
+        assertEquals(XKeycode.KEY_F12, GamepadAction.PAD_12.keycode)
+        assertEquals(true, GamepadAction.PAD_12.shift)
+        assertEquals(false, GamepadAction.SKILL_1.shift)
+    }
+
+    @Test
     fun defaultMappingConfigPassesThroughEveryButton() {
         val cfg = GamepadMappingConfig()
         for (btn in GamepadButton.entries) {

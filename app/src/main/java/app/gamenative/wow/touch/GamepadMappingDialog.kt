@@ -79,7 +79,7 @@ fun GamepadMappingDialog(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "버튼을 눌러 부채꼴 스킬(1~12) 또는 기능 지정 · 스틱은 360° 기본 유지",
+                        text = "버튼을 눌러 패드 전용(P1~P12)·부채꼴(1~12)·기능 지정 · P1~P12 스킬은 인게임 스킬 설정에서 등록",
                         color = Color(0xFF94A3B8),
                         fontSize = 11.sp,
                     )
