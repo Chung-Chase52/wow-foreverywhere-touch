@@ -127,6 +127,8 @@ fun GenshinTouchOverlay(
     val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     // 게임 실행 시 항상 터치 UI가 기본으로 켜진 상태로 시작한다.
     var config by remember { mutableStateOf(GenshinTouchConfigStore.load(context).copy(enabled = true)) }
+    var gamepadConfig by remember { mutableStateOf(GamepadMappingStore.load(context)) }
+    var showGamepadMapper by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
     var dragMode by remember { mutableStateOf(false) }
@@ -417,6 +419,7 @@ fun GenshinTouchOverlay(
         onDispose {
             GenshinTouchOverlayState.isActive = false
             controller.releaseAll()
+            GamepadButtonMapper.releaseAll(xServerProvider())
         }
     }
 
@@ -886,6 +889,15 @@ fun GenshinTouchOverlay(
                             },
                         )
                         OverlayChip(
+                            text = if (gamepadConfig.enabled) "패드 키 ON" else "패드 키",
+                            active = gamepadConfig.enabled,
+                            onClick = {
+                                gamepadConfig = GamepadMappingStore.load(context)
+                                showGamepadMapper = true
+                                menuExpanded = false
+                            },
+                        )
+                        OverlayChip(
                             text = if (isPortrait) {
                                 stringResource(R.string.genshin_touch_orientation_landscape)
                             } else {
@@ -979,6 +991,17 @@ fun GenshinTouchOverlay(
                     },
                 )
             }
+        }
+
+        if (showGamepadMapper) {
+            GamepadMappingDialog(
+                config = gamepadConfig,
+                onUpdate = { updated ->
+                    gamepadConfig = updated
+                    GamepadMappingStore.save(context, updated)
+                },
+                onDismiss = { showGamepadMapper = false },
+            )
         }
     }
 }

@@ -1559,6 +1559,11 @@ fun XServerScreen(
                 }
             }
             if (!handled && isGamepad) {
+                if (app.gamenative.wow.touch.GamepadButtonMapper.handleKeyEvent(it.event, xServerView?.getxServer())) {
+                    handled = true
+                }
+            }
+            if (!handled && isGamepad) {
                 val winHandler = xServerView!!.getxServer().winHandler
                 if (it.event.action == KeyEvent.ACTION_DOWN && it.event.repeatCount == 0 &&
                     ControllerManager.getInstance().noteGamepadButton(it.event.device.id)
@@ -1640,6 +1645,7 @@ fun XServerScreen(
                 }
             }
             if (!handled && isGamepad && it.event != null) {
+                app.gamenative.wow.touch.GamepadButtonMapper.handleMotionEvent(it.event!!, xServerView?.getxServer())
                 val winHandler = xServerView!!.getxServer().winHandler
                 ControllerManager.getInstance().noteGamepadActivity(it.event)
                 val assignedSlot = ControllerManager.getInstance().getSlotForDevice(it.event.device.id)
