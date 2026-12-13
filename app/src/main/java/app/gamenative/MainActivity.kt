@@ -145,6 +145,28 @@ class MainActivity : ComponentActivity() {
         if (!isInPictureInPictureMode && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.CREATED) {
             Timber.i("Picture-in-picture closed: ending the game")
             finishAndRemoveTask()
+            return
+        }
+        if (!isInPictureInPictureMode) {
+            val rendererView = PluviaApp.xServerView ?: return
+            val androidView = rendererView as? android.view.View ?: return
+            val refresh = Runnable {
+                if (app.gamenative.wow.PipState.active) return@Runnable
+                androidView.requestLayout()
+                val w = androidView.width
+                val h = androidView.height
+                if (w > 0 && h > 0) {
+                    val renderer = rendererView.renderer
+                    if (renderer is com.winlator.renderer.VulkanRenderer) {
+                        renderer.refreshAfterPip(w, h)
+                    } else {
+                        rendererView.requestRender()
+                    }
+                }
+            }
+            // Re-sync swapchain & viewport after Android's PiP expand animation settles.
+            androidView.postDelayed(refresh, 180L)
+            androidView.postDelayed(refresh, 500L)
         }
     }
 

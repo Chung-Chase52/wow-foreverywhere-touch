@@ -102,6 +102,18 @@ private fun hasExternalMouse(context: Context): Boolean {
     return false
 }
 
+private fun hasPhysicalGamepad(context: Context): Boolean {
+    val im = context.getSystemService(Context.INPUT_SERVICE) as? InputManager ?: return false
+    for (id in im.inputDeviceIds) {
+        val dev = im.getInputDevice(id) ?: continue
+        if (dev.isVirtual) continue
+        val isGamepad = (dev.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        val isJoystick = (dev.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        if (isGamepad || isJoystick) return true
+    }
+    return false
+}
+
 object GenshinTouchOverlayState {
     @Volatile
     var isActive: Boolean = false
@@ -135,6 +147,10 @@ fun GenshinTouchOverlay(
     var externalMouseConnected by remember { mutableStateOf(hasExternalMouse(context)) }
     var pcModeOverride by remember { mutableStateOf<Boolean?>(null) }
     val isPcMode = pcModeOverride ?: externalMouseConnected
+    var physicalGamepadConnected by remember { mutableStateOf(hasPhysicalGamepad(context)) }
+    var gamepadModeOverride by remember { mutableStateOf<Boolean?>(null) }
+    val isGamepadMode = !isPcMode && (gamepadModeOverride ?: physicalGamepadConnected)
+    val hideTouchOverlay = isPcMode || isGamepadMode
     var rootWidthPx by remember { mutableFloatStateOf(0f) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var lastSyncedTimestamp by remember { mutableStateOf(0L) }
@@ -144,15 +160,20 @@ fun GenshinTouchOverlay(
 
     val controller = remember { GenshinTouchController(xServerProvider) }
 
-    // 외부 마우스(scrcpy --mouse=uhid, USB, 블루투스) 연결/해제를 실시간 감지해 PC 모드를 자동 전환한다.
+    // 외부 마우스(PC 모드) 및 물리 게임패드(패드 모드) 연결/해제를 실시간 감지해 터치 오버레이를 자동 전환한다.
     DisposableEffect(context) {
         val inputManager = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
         val listener = object : InputManager.InputDeviceListener {
             private fun refresh() {
-                val connected = hasExternalMouse(context)
-                if (connected != externalMouseConnected) {
-                    externalMouseConnected = connected
+                val mouse = hasExternalMouse(context)
+                if (mouse != externalMouseConnected) {
+                    externalMouseConnected = mouse
                     pcModeOverride = null
+                }
+                val pad = hasPhysicalGamepad(context)
+                if (pad != physicalGamepadConnected) {
+                    physicalGamepadConnected = pad
+                    gamepadModeOverride = null
                 }
             }
             override fun onInputDeviceAdded(deviceId: Int) = refresh()
@@ -165,15 +186,15 @@ fun GenshinTouchOverlay(
         }
     }
 
-    // PC 모드 전환 시 WoW 애드온에 부채꼴 숨김/복구 + pcUiScale/mobileUiScale 자동 전환 신호를 보낸다.
-    LaunchedEffect(isPcMode, config.enabled) {
+    // PC 모드 또는 패드 모드 전환 시 WoW 애드온에 부채꼴 숨김/복구 신호를 보낸다 (F7~F12 바인딩은 유지됨).
+    LaunchedEffect(hideTouchOverlay, config.enabled) {
         if (!config.enabled) return@LaunchedEffect
-        if (isPcMode) {
+        if (hideTouchOverlay) {
             controller.releaseAll()
             editMode = false
             dragMode = false
             controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
-            // 게임 로딩 중에 PC 모드가 이미 켜져 있던 경우를 대비해 진입 후에도 자동 재동기화
+            // 게임 로딩 중에 PC/패드 모드가 이미 켜져 있던 경우를 대비해 진입 후에도 자동 재동기화
             kotlinx.coroutines.delay(6000L)
             controller.tapKey(com.winlator.xserver.XKeycode.KEY_KP_ADD)
             kotlinx.coroutines.delay(10000L)
@@ -433,7 +454,7 @@ fun GenshinTouchOverlay(
                 rootHeightPx = size.height.toFloat()
             },
     ) {
-        if (config.enabled && !isPcMode) {
+        if (config.enabled && !hideTouchOverlay) {
             // 0. 빈 영역 카메라 회전(우클릭 상대 드래그) + 짧은 탭(좌클릭) + 핀치 줌 / 좌클릭 드래그 레이어
             if (!editMode) {
                 CameraTouchLayer(
@@ -776,6 +797,28 @@ fun GenshinTouchOverlay(
                             text = stringResource(R.string.genshin_touch_pc_mode),
                             active = true,
                             onClick = { pcModeOverride = false },
+                        )
+                        OverlayChip(
+                            text = stringResource(R.string.genshin_touch_addon_settings),
+                            active = false,
+                            onClick = {
+                                controller.tapKey(com.winlator.xserver.XKeycode.KEY_INSERT)
+                                pendingReloadSyncToken++
+                            },
+                        )
+                    } else if (isGamepadMode) {
+                        OverlayChip(
+                            text = "패드 모드",
+                            active = true,
+                            onClick = { gamepadModeOverride = false },
+                        )
+                        OverlayChip(
+                            text = if (gamepadConfig.enabled) "패드 키 ON" else "패드 키",
+                            active = gamepadConfig.enabled,
+                            onClick = {
+                                gamepadConfig = GamepadMappingStore.load(context)
+                                showGamepadMapper = true
+                            },
                         )
                         OverlayChip(
                             text = stringResource(R.string.genshin_touch_addon_settings),

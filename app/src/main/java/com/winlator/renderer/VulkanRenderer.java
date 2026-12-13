@@ -265,6 +265,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     }
 
     public void onSurfaceChanged(int width, int height) {
+        if (width <= 0 || height <= 0) return;
         surfaceWidth = width; surfaceHeight = height;
         viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height, xServer.viewCrop);
         synchronized (lock) {
@@ -273,6 +274,15 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 updateTransform();
             }
         }
+        if (initComplete) {
+            xServerView.queueEvent(this::updateScene);
+        }
+    }
+
+    /** Re-applies full-screen swapchain size and transform after exiting Picture-in-Picture. */
+    public void refreshAfterPip(int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        onSurfaceChanged(width, height);
     }
 
     public void onSurfaceDestroyed() {
